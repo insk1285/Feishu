@@ -12,8 +12,8 @@ Modes:
   probe  read-only. Reads the Base, the App (if a token is given) and its pages.
   plan   read-only. Lists the components apply would create.
   move-in  puts the Sales Base into the App's Workspace (the bot owns the
-         Base, so a person cannot). Reads the Workspace first; a Base already
-         there is left alone. Needs the bot to be a Workspace member.
+         Base, so a person cannot). Reads the Base's workspace first; a Base
+         already there is left alone, one in another Workspace is refused.
   transfer-owner  fallback when the bot cannot join the Workspace: hands Base
          ownership to the one allow-listed person and keeps full_access for
          the bot, so every sync keeps working. Needs PROJECT_APP_TRANSFER=1.
@@ -200,22 +200,31 @@ def block_names(runner, app, page):
     return names
 
 
-def workspace_bases(runner, workspace):
-    rows = read_all(runner, ["+workspace-entity-list", "--workspace-token", workspace,
-                             "--type", "base"], ("entities", "items"), page_size="30")
-    tokens = [r.get("token") for r in rows if isinstance(r, dict)]
-    if any(not isinstance(t, str) or not t for t in tokens):
-        raise AppError("PROJECT_APP_WORKSPACE_ENTITY_UNREADABLE")
-    return set(tokens)
+def base_workspace(runner):
+    """The Sales Base's workspace_token from +base-get ('' when in none).
+
+    Workspace listing (+workspace-entity-list) refuses the bot identity
+    ("no auth to view workspace") even for a manager, so membership is read
+    from the Base itself.
+    """
+    rows = [r for r in collect(runner("+base-get", "--base-token", BASE))
+            if "workspace_token" in r]
+    if len(rows) != 1 or not isinstance(rows[0]["workspace_token"], (str, type(None))):
+        raise AppError("PROJECT_APP_BASE_WORKSPACE_UNREADABLE")
+    return rows[0]["workspace_token"] or ""
 
 
 def move_in(runner, workspace):
     if not workspace:
         raise AppError("PROJECT_APP_WORKSPACE_TOKEN_REQUIRED")
-    if BASE in workspace_bases(runner, workspace):
+    current = base_workspace(runner)
+    if current == workspace:
         return {"base_in_workspace": True, "writes": 0}
+    if current:
+        # Already in another Workspace: never move it on our own.
+        raise AppError("PROJECT_APP_BASE_IN_OTHER_WORKSPACE")
     runner("+workspace-move-in", "--workspace-token", workspace, "--entity-token", BASE)
-    if BASE not in workspace_bases(runner, workspace):
+    if base_workspace(runner) != workspace:
         raise AppError("PROJECT_APP_MOVE_IN_READBACK_FAILED")
     return {"base_in_workspace": True, "writes": 1, "record_writes": 0}
 

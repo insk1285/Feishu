@@ -8,8 +8,8 @@ def page(items, key="items"):
 
 
 class FakeRunner:
-    def __init__(self, blocks=None, pages=None, entities=None):
-        self.entities = list(entities or [])
+    def __init__(self, blocks=None, pages=None, workspace=""):
+        self.workspace = workspace
         self.blocks = list(blocks or [])
         self.pages = pages if pages is not None else [{"page_id": "pge1", "name": m.PAGE_NAME}]
         self.calls = []
@@ -29,14 +29,11 @@ class FakeRunner:
             names = [*m.EDITABLE_FIELDS, *m.KEY_COLUMNS, "Source Key", "Evidence"]
             return {"data": {"fields": [{"field_id": "fld%d" % i, "name": n}
                                         for i, n in enumerate(names)], "total": len(names)}}
-        if op == "+workspace-entity-list":
-            assert "30" in args
-            return {"data": {"entities": self.entities, "has_more": False}}
         if op == "+workspace-move-in":
-            self.entities.append({"token": dict(zip(args[1::2], args[2::2]))["--entity-token"]})
+            self.workspace = dict(zip(args[1::2], args[2::2]))["--workspace-token"]
             return {"data": {}}
         if op == "+base-get":
-            return {"data": {"app": {"app_token": m.BASE, "workspace_token": "w"}}}
+            return {"data": {"app": {"app_token": m.BASE, "workspace_token": self.workspace}}}
         if op == "+app-get":
             return {"data": {"app": {}}}
         raise AssertionError(op)
@@ -92,7 +89,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertFalse([c for c in r.calls if "create" in c[0]])
 
     def test_probe_without_app(self):
-        out = m.reconcile("probe", "", FakeRunner())
+        out = m.reconcile("probe", "", FakeRunner(workspace="w"))
         self.assertEqual(out["writes"], 0)
         self.assertIn("workspace_token", out["base_workspace_keys"])
 
@@ -146,6 +143,12 @@ class MoveInTests(unittest.TestCase):
         self.assertEqual(m.reconcile("move-in", "", r, workspace="w")["writes"], 1)
         self.assertEqual(m.reconcile("move-in", "", r, workspace="w")["writes"], 0)
         self.assertEqual(sum(c[0] == "+workspace-move-in" for c in r.calls), 1)
+
+    def test_other_workspace_is_refused(self):
+        r = FakeRunner(workspace="other")
+        with self.assertRaisesRegex(m.AppError, "OTHER_WORKSPACE"):
+            m.reconcile("move-in", "", r, workspace="w")
+        self.assertFalse([c for c in r.calls if c[0] == "+workspace-move-in"])
 
     def test_needs_workspace(self):
         with self.assertRaises(m.AppError):
