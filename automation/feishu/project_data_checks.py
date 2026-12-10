@@ -6,6 +6,7 @@ not that every system agrees, an invoice is paid, or the sources are live/fresh.
 """
 from collections import defaultdict
 import re
+from project_settlement import FINAL_INVOICE_HANDOFF, FINAL_INVOICE_PHASE
 
 DATA_FIELDS = (
     "PM Source Coverage", "PM Data Check", "PM Quote Link", "PM X Link",
@@ -21,7 +22,7 @@ QUOTE_ID_RE = re.compile(r"a0P[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?\Z")
 ACTIVE = {"ACTIVE", "YES", "TRUE", "1"}
 HANDOFF = {
     "CSS_EXPLICIT_FINAL_HANDOFF", "LIFECYCLE_EXPLICIT_FINAL_HANDOFF",
-    "ALL_SUBPROJECTS_FINAL_REPORT_VERIFIED",
+    "ALL_SUBPROJECTS_FINAL_REPORT_VERIFIED", FINAL_INVOICE_HANDOFF,
 }
 PARTIAL = {"PARTIAL_SUBPROJECT_COMPLETION_REVIEW",
            "MULTIPLE_SUBPROJECTS_COMPLETION_REVIEW"}
@@ -151,6 +152,10 @@ class ProjectEvidence:
         if completion in PARTIAL:
             status = "PARTIAL_HANDOFF_REVIEW"
             reasons.append("REVIEW_PARTIAL_HANDOFF")
+        elif completion == FINAL_INVOICE_HANDOFF:
+            status = "FINAL_INVOICE_VERIFIED"
+            if any(phase_of(value(r,"Feishu Status (latest)"))!=FINAL_INVOICE_PHASE for r in lifecycle):
+                reasons.append("REVIEW_FINAL_INVOICE_VS_ONLINE")
         elif completion in HANDOFF:
             # Legacy handoff may mean report/statement READY, not delivered.
             status = "HANDOFF_SIGNAL_ONLY"
@@ -167,7 +172,7 @@ class ProjectEvidence:
             status = "STAGE_REPORTED"
         if board.get("Progress %") is None:
             reasons.append("REVIEW_PROGRESS_UNKNOWN")
-        if completion in HANDOFF and any(p != "05 데이터/리포트" for p in phases):
+        if completion in HANDOFF and completion!=FINAL_INVOICE_HANDOFF and any(p != "05 데이터/리포트" for p in phases):
             reasons.append("REVIEW_HANDOFF_VS_LIFECYCLE")
         check = ("CONFLICT" if any(v.startswith("CONFLICT_") for v in reasons)
                  else "REVIEW" if reasons else "CHECKED")

@@ -7,7 +7,8 @@ misrepresented as a verified Salesforce quotation name.
 """
 import collections
 import re
-from project_settlement import completion_evidence, finalize
+from project_settlement import (completion_evidence, finalize, FINAL_INVOICE_HANDOFF,
+                                FINAL_INVOICE_STAGE, FINAL_INVOICE_PHASE)
 from project_data_checks import ProjectEvidence
 
 
@@ -47,6 +48,7 @@ PROGRESS_PHASES = (
     "03 라이브러리",
     "04 시퀀싱",
     "05 데이터/리포트",
+    FINAL_INVOICE_PHASE,
     "진행 단계 미확인",
 )
 
@@ -58,6 +60,8 @@ def progress_phase(stage):
     billing-only milestone to physical production evidence.
     """
     t = str(stage or "").strip().lower()
+    if t == FINAL_INVOICE_STAGE.lower():
+        return FINAL_INVOICE_PHASE
     # Explicit Online-Project statuses: Data QC is not Sample QC, and
     # demultiplexing/BI analysis belong after sequencing.
     online_phases = {
@@ -176,14 +180,22 @@ def prepare_project_board(sources, project_rows):
         elif pct is not None and pct >= 40 and re.search(r"SIF", next_action, re.I):
             next_action = "이전 SIF 알림 제외 · 실제 생산 단계 확인"
 
+        handoff=completion_evidence(stage,lifecycles,
+            exact_invoice_scope=checks.x_link(pid)=="EXACT_LIFECYCLE_ONLY")
+        if handoff==FINAL_INVOICE_HANDOFF:
+            # The source explicitly verified the final invoice for every X.
+            # 100% is a completed operational milestone, not a payment claim.
+            stage=FINAL_INVOICE_STAGE
+            pct=100.0
+            next_action="최종 Invoice 발행 확인 · 입금 증빙 확인"
         lifecycle_po = any(re.search(r"final report|statement\s+(?:ready|confirmation)", value(x, "CSS Stage (legacy)"), re.I)
                            for x in lifecycles)
-        po_state = "REPORT_STATEMENT_INFERRED" if lifecycle_po else "PO_ORIGINAL_NOT_VERIFIED"
+        po_state = "REPORT_STATEMENT_INFERRED" if lifecycle_po or handoff==FINAL_INVOICE_HANDOFF else "PO_ORIGINAL_NOT_VERIFIED"
         # No false PO receipt claim; future tracker evidence can override this.
         result = {
             "Source Key": value(row, "Source Key"),
             "Project Display Name": (quote_name.replace("\n"," / ")+" | "+pid),
-            "Completion Evidence": completion_evidence(stage,lifecycles),
+            "Completion Evidence": handoff,
             "Payment Owner Scope": "OWNER_UNVERIFIED",
             "AMEA": pid,
             "Quote Full Name": quote_name,

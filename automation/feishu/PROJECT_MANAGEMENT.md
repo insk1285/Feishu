@@ -237,3 +237,7 @@ Project Progress Board의 수동 단일 선택 `Prepayment 구분`은 `Prepaymen
 현재 입력에 포함된 진행 중 프로젝트의 실제 `SIF State=APPROVED`는 Prepayment 여부·수동 선택·결제 완료 여부보다 우선한다. `17 SIF 승인 · 진행 팔로업` View(`SIF_APPROVED_FOLLOWUP`)에 포함하고, SIF 미제출 확인 목록 및 선입 대기 목록에서 분리한다. 단순 접수는 승인과 동일하지 않다. 착수 전이면 샘플 및 착수 조건을 확인하고, 이후에는 현재 실제 공정의 후속 확인과 QC/고객 대기 위험을 우선한다. 기존 입금 증빙, 수동 선택, 완료 보관 기준을 바꾸지 않는다. 수동 선택 반영 및 승인 후 재분류는 다음 operations 동기화에서 진행한다.
 
 승인 우선 규칙의 운영 적용 후 `feishu-project-view-coverage-readonly.yml`의 `scope=sif`로 세 View의 실제 필터와 포함 프로젝트를 Board의 승인 증빙·분류 상태와 독립 대조한다. 단순 접수는 별도 집계하며, 원본이 검사 중 바뀌면 보류한다. 원본 레코드나 입금 증빙을 수정하지 않고 합계만 출력한다.
+
+## 최종 Invoice 발행 우선순위
+
+일반 프로젝트에서 최종 Invoice 발행은 결제 전 마지막 운영 단계이다. 단순 Invoice 문구, 선입금 Invoice 또는 불완전한 부분 청구를 완료 근거로 사용하지 않는다. `BI Project Lifecycle Overview`의 원본 QQ `Invoice issued [QQ confirmed]`, 검증된 Invoice Count/Actual KRW, `ISSUED (BALANCE UNVERIFIED)`, `NO_OPEN_STATEMENT`와 정확한 AMEA-X 연결(중복·공유 X 제외)이 모든 관측 하위 프로젝트에서 확인될 때만 `ALL_SUBPROJECTS_FINAL_INVOICE_VERIFIED` 및 `06 Invoice 발행`으로 분류한다. 과거 SIF/착수 대기와 충돌하더라도 Progress 100% 및 `PAYMENT_FOLLOWUP`으로 전환하고, Online 원본 상태는 변경하지 않는다. 입금 완료 및 보관은 기존 별도 증빙 검증을 유지한다. 현재 원장에 명시적 미수 잔액이 없다는 이유만으로 0원 처리하지 않는다. 부분 발행, 연결 충돌 또는 열린 Statement는 확인 대상으로 남긴다.
