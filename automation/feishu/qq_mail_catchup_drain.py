@@ -31,18 +31,19 @@ def drain(batch_runner=None):
     for n in range(1,rounds+1):
         print("CATCHUP_ROUND_START="+str(n)+"/"+str(rounds)+" limit="+str(batch_size),
               flush=True)
-        # QQ may abort a long-lived IMAP session during folder SEARCH/FETCH.
-        # Only IMAP4.abort is retryable. Every retry re-reads Feishu Mail Keys,
+        # QQ may abort a long-lived IMAP session during folder SEARCH/FETCH,
+        # or stop answering until the 40 s socket timeout fires. Only IMAP4.abort
+        # and TimeoutError are retryable. Every retry re-reads Feishu Mail Keys,
         # making resumed runs safe after any previously acknowledged batch writes.
         result=None
         for attempt in range(3):
             try:
                 result=batch_runner("backfill2026")
                 break
-            except imaplib.IMAP4.abort:
+            except (imaplib.IMAP4.abort, TimeoutError) as exc:
                 if attempt==2:
                     raise
-                print("CATCHUP_IMAP_ABORT_RETRY round="+str(n)+
+                print("CATCHUP_IMAP_"+("TIMEOUT" if isinstance(exc,TimeoutError) else "ABORT")+"_RETRY round="+str(n)+
                       " attempt="+str(attempt+1)+"/2",flush=True)
                 time.sleep(20*(attempt+1))
         if not isinstance(result,dict) or "added" not in result or "scanned" not in result:

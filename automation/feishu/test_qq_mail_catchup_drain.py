@@ -60,6 +60,33 @@ class CatchupTests(unittest.TestCase):
         self.assertEqual(len(attempts),2)
         delay.assert_called_once_with(20)
 
+    def test_transient_socket_timeout_retries_then_succeeds(self):
+        attempts=[]
+        def slow(mode):
+            attempts.append(mode)
+            if len(attempts)==1:
+                raise TimeoutError("timed out")
+            return {"added":12,"scanned":3000}
+        with mock.patch.dict(os.environ,{"QQ_CATCHUP_MAX_ROUNDS":"1",
+                                         "FEISHU_MAIL_BACKFILL_TOTAL":"3000"}), \
+             mock.patch.object(d.time,"sleep") as delay:
+            result=d.drain(slow)
+        self.assertEqual(result,{"rounds":1,"added":12})
+        self.assertEqual(len(attempts),2)
+        delay.assert_called_once_with(20)
+
+    def test_repeated_socket_timeout_stops_after_two_retries(self):
+        attempts=[]
+        def fail(mode):
+            attempts.append(mode)
+            raise TimeoutError("timed out")
+        with mock.patch.dict(os.environ,{"QQ_CATCHUP_MAX_ROUNDS":"6",
+                                         "FEISHU_MAIL_BACKFILL_TOTAL":"3000"}), \
+             mock.patch.object(d.time,"sleep"):
+            with self.assertRaises(TimeoutError):
+                d.drain(fail)
+        self.assertEqual(len(attempts),3)
+
     def test_repeated_imap_abort_stops_after_two_retries(self):
         attempts=[]
         def fail(mode):
