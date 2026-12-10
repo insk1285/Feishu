@@ -289,20 +289,64 @@ def reconcile(mode, app, runner=cli, workspace=""):
     missing = with_columns([s for s in specs if s["name"] not in existing], table_fields(runner))
     if mode == "plan":
         return {"page": pid, "missing": [s["name"] for s in missing], "writes": 0}
-    writes = 0
+    # Lists first: the full table is the point of the page; charts follow.
+    missing.sort(key=lambda spec: spec["type"] != "list")
+    writes, failed = 0, []
     for spec in missing:  # serial: same-page creates must not overlap
-        args = ["+app-block-create", "--app-token", app, "--page-id", pid,
-                "--name", spec["name"], "--type", spec["type"],
-                "--data-config", json.dumps(spec["data_config"], ensure_ascii=False)]
-        if spec.get("sub_type"):
-            args += ["--sub-type", spec["sub_type"]]
-        runner(*args)
-        writes += 1
+        created = False
+        for config in config_variants(spec):
+            try:
+                create_block(runner, app, pid, spec, config)
+            except RuntimeError:
+                now = block_names(runner, app, pid)
+                if spec["name"] in now:  # the failed call still committed
+                    created = True
+                    break
+                continue
+            created = True
+            break
         now = block_names(runner, app, pid)
-        if now.get(spec["name"]) != spec["type"] or not set(existing).issubset(now):
-            raise AppError("PROJECT_APP_CREATE_READBACK_FAILED")
+        if not set(existing).issubset(now):
+            raise AppError("PROJECT_APP_EXISTING_BLOCK_DISAPPEARED")
+        if created and now.get(spec["name"]) == spec["type"]:
+            writes += 1
+            print("PROJECT_APP_CREATED " + spec["name"], flush=True)
+        else:
+            failed.append(spec["name"])
+            print("PROJECT_APP_CREATE_FAILED " + spec["name"], flush=True)
         existing = now
-    return {"page": pid, "missing": [], "writes": writes, "record_writes": 0}
+    result = {"page": pid, "writes": writes, "failed": failed, "record_writes": 0}
+    if failed:
+        raise AppError("PROJECT_APP_PARTIAL " + json.dumps(result, ensure_ascii=False))
+    return result
+
+
+def create_block(runner, app, pid, spec, config):
+    args = ["+app-block-create", "--app-token", app, "--page-id", pid,
+            "--name", spec["name"], "--type", spec["type"],
+            "--data-config", json.dumps(config, ensure_ascii=False)]
+    if spec.get("sub_type"):
+        args += ["--sub-type", spec["sub_type"]]
+    runner(*args)
+
+
+def config_variants(spec):
+    """The spec's config, then (charts only) the same chart with its group
+    sort lifted to the App's top-level sort and without the dashboard-only
+    group mode. The server answered 800008006 to the dashboard form."""
+    config = spec["data_config"]
+    yield config
+    if spec["type"] in {"text", "list"}:
+        return
+    source = config["data_sources"][0]
+    groups = source.get("group_by") or []
+    plain = [{k: v for k, v in g.items() if k not in {"mode", "sort"}} for g in groups]
+    lifted = {**config, "data_sources": [{**source, **({"group_by": plain} if groups else {})}]}
+    sorts = [g["sort"] for g in groups if "sort" in g]
+    if sorts and spec["type"] != "statistics":
+        lifted["sort"] = sorts[0]
+    if lifted != config:
+        yield lifted
 
 
 def main():
