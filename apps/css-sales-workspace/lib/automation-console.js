@@ -9,7 +9,6 @@ const REQUIRED_WORKFLOWS=Object.freeze({
   "QQ Mail Source": "css-mail-readonly.yml",
   "SFDC 3-Report Ingest": "sfdc-three-report-email-digestion.yml",
   "Lead Personal Audit": "lead-unsent-gap-refresh.yml",
-  "NBA Pipeline": "nba-verified-pool-pipeline.yml",
   "Email Decision Sync": "sfdc-email-decisions-sync.yml",
   "BI Mail Review Sync": "bi-mail-review-sync.yml",
   "Revenue / Parallel QA": "parallel-sales-verification.yml",
