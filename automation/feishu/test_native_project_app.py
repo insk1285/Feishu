@@ -74,7 +74,7 @@ class ReconcileTests(unittest.TestCase):
         out = m.reconcile("apply", "app1", r)
         self.assertEqual(out["writes"], len(m.build_specs()) - 1)
         creates = [c for c in r.calls if c[0] == "+app-block-create"]
-        self.assertIn("--sub-type", creates[-1])
+        self.assertIn("--sub-type", creates[0])  # lists first
         self.assertEqual(m.reconcile("apply", "app1", r)["writes"], 0)
 
     def test_type_conflict_stops(self):
@@ -92,6 +92,39 @@ class ReconcileTests(unittest.TestCase):
         out = m.reconcile("probe", "", FakeRunner(workspace="w"))
         self.assertEqual(out["writes"], 0)
         self.assertIn("workspace_token", out["base_workspace_keys"])
+
+
+class FailingChart(FakeRunner):
+    """Rejects any chart that still carries a group 'mode'."""
+    def __call__(self, *args):
+        if args[0] == "+app-block-create" and '"mode"' in dict(zip(args[1::2], args[2::2]))["--data-config"]:
+            self.calls.append(args)
+            raise RuntimeError("FEISHU_CLI_COMMAND_FAILED_+app-block-create")
+        return super().__call__(*args)
+
+
+class FallbackTests(unittest.TestCase):
+    def test_chart_retried_without_mode_with_top_level_sort(self):
+        r = FailingChart()
+        out = m.reconcile("apply", "app1", r)
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(out["writes"], len(m.build_specs()))
+        import json
+        ok = [json.loads(dict(zip(c[1::2], c[2::2]))["--data-config"]) for c in r.calls
+              if c[0] == "+app-block-create" and "프로젝트 공정별 현황" in c][-1]
+        self.assertEqual(ok["sort"], {"type": "group", "order": "asc"})
+        self.assertNotIn("mode", ok["data_sources"][0]["group_by"][0])
+
+    def test_partial_failure_keeps_going_and_reports(self):
+        class AllChartsFail(FakeRunner):
+            def __call__(self, *args):
+                if args[0] == "+app-block-create" and dict(zip(args[1::2], args[2::2]))["--type"] not in {"list", "text"}:
+                    raise RuntimeError("x")
+                return super().__call__(*args)
+        r = AllChartsFail()
+        with self.assertRaisesRegex(m.AppError, "PARTIAL"):
+            m.reconcile("apply", "app1", r)
+        self.assertIn(m.TABLE_LIST, {b["name"] for b in r.blocks})
 
 
 class ColumnTests(unittest.TestCase):
@@ -115,7 +148,8 @@ class ColumnTests(unittest.TestCase):
         r = FakeRunner()
         m.reconcile("apply", "app1", r)
         import json
-        last = [c for c in r.calls if c[0] == "+app-block-create"][-1]
+        last = [c for c in r.calls if c[0] == "+app-block-create"
+                and m.TABLE_LIST in c][0]
         cfg = json.loads(dict(zip(last[1::2], last[2::2]))["--data-config"])
         self.assertEqual(cfg["columns"][0], {"type": "field", "field_name": "Project Display Name"})
 
