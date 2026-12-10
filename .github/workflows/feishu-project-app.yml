@@ -10,10 +10,14 @@ on:
       mode:
         description: 'probe and plan are read-only; move-in puts the Sales Base into the Workspace; apply creates missing components on the App page'
         type: choice
-        options: [probe, plan, move-in, apply]
+        options: [probe, plan, move-in, transfer-owner, apply]
         default: probe
       workspace_token:
         description: 'Workspace token from the /base/workspace/ link (move-in only)'
+        required: false
+        default: ''
+      transfer_confirm:
+        description: 'transfer-owner only: type TRANSFER_SALES_BASE_OWNER'
         required: false
         default: ''
       app_token:
@@ -51,6 +55,8 @@ jobs:
       FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
       FEISHU_PROJECT_APP_TOKEN: ${{ inputs.app_token }}
       FEISHU_WORKSPACE_TOKEN: ${{ inputs.workspace_token }}
+      FEISHU_NEW_OWNER_EMAIL: taehoon.kim@novogene.com
+      PROJECT_APP_TRANSFER: ${{ inputs.transfer_confirm == 'TRANSFER_SALES_BASE_OWNER' && '1' || '0' }}
       MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4

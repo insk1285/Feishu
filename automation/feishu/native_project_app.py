@@ -14,6 +14,9 @@ Modes:
   move-in  puts the Sales Base into the App's Workspace (the bot owns the
          Base, so a person cannot). Reads the Workspace first; a Base already
          there is left alone. Needs the bot to be a Workspace member.
+  transfer-owner  fallback when the bot cannot join the Workspace: hands Base
+         ownership to the one allow-listed person and keeps full_access for
+         the bot, so every sync keeps working. Needs PROJECT_APP_TRANSFER=1.
   apply  creates the missing components on the page, one at a time. Never
          updates, deletes or moves an existing component, and never writes
          records. The App itself is made by a person in the Feishu UI, so it
@@ -22,8 +25,10 @@ Modes:
 import argparse
 import json
 import os
+import subprocess
 import sys
 
+from native_overview_dashboard import SOURCE_TABLE_IDS, source_catalog
 from project_sif_decision import DECISION as SIF_DECISION
 from native_dashboard_cli import (
     BASE, TABLE, SIF_MISSING_CARD, SIF_NOT_SUBMITTED, UNPAID_BY_PROJECT, UNPAID_FILTER,
@@ -43,11 +48,18 @@ NOTE_TEXT = (
     "공정·진행률·결제 같은 나머지 열은 20분마다 CSS 원본에서 다시 계산되어, "
     "여기서 고쳐도 다음 동기화 때 원래 값으로 돌아갑니다."
 )
+# Columns shown first, right after the editable ones. The full table then
+# shows every other field in the table's own order; the short lists stop here.
+KEY_COLUMNS = ("Project Display Name", "AMEA", "Customer", "Service", "Progress Phase",
+               "Progress %", "SIF State", "Workflow Lane", "Payment State",
+               "Outstanding Balance M KRW", "Next Action")
 # App chart types (lark-base-app-block-data-config): no ranking, so ranked
 # per-project lists become list components below.
 APP_CHART_TYPES = {"column", "bar", "line", "pie", "ring", "area", "combo",
                    "scatter", "funnel", "wordCloud", "radar", "statistics"}
-MODES = ("probe", "plan", "move-in", "apply")
+MODES = ("probe", "plan", "move-in", "transfer-owner", "apply")
+# Same allow-list as feishu_app_owner_editor_grant.ALLOW_EMAIL.
+OWNER_EMAIL = "taehoon.kim@novogene.com"
 
 
 class AppError(RuntimeError):
@@ -70,6 +82,42 @@ def list_config(filt=None, sort_field=None):
     if sort_field:
         config["sort_by"] = [{"field_name": sort_field, "desc": False}]
     return config
+
+
+def column(name):
+    return {"type": "field", "field_name": name}
+
+
+def table_fields(runner):
+    """Field names of Project Progress Board in table order (metadata only)."""
+    response = runner("+field-list", "--base-token", BASE, "--table-id", SOURCE_TABLE_IDS[TABLE])
+    rows = source_catalog(response, "fld", ("field_id", "id"), "PROJECT_APP_FIELD_LIST_INCOMPLETE")
+    names = [row["name"] for row in rows.values()]
+    if len(names) != len(set(names)):
+        raise AppError("PROJECT_APP_DUPLICATE_FIELD")
+    return names
+
+
+def list_columns(names, full):
+    """Editable fields first, then key fields; the full table adds the rest."""
+    missing = [n for n in (*EDITABLE_FIELDS, *KEY_COLUMNS) if n not in names]
+    if missing:
+        raise AppError("PROJECT_APP_FIELD_MISSING " + ",".join(missing))
+    head = ["Project Display Name", *EDITABLE_FIELDS,
+            *[n for n in KEY_COLUMNS if n != "Project Display Name"]]
+    tail = [n for n in names if n not in head] if full else []
+    return [column(n) for n in (*head, *tail)]
+
+
+def with_columns(specs, names):
+    out = []
+    for spec in specs:
+        if spec["type"] == "list":
+            config = {**spec["data_config"],
+                      "columns": list_columns(names, spec["name"] == TABLE_LIST)}
+            spec = {**spec, "data_config": config}
+        out.append(spec)
+    return out
 
 
 def build_specs():
@@ -172,6 +220,27 @@ def move_in(runner, workspace):
     return {"base_in_workspace": True, "writes": 1, "record_writes": 0}
 
 
+def drive(*args):
+    """lark-cli drive call as the bot; fails closed without logging values."""
+    process = subprocess.run(["lark-cli", "drive", *args, "--as", "bot", "--format", "json"],
+                             text=True, capture_output=True, timeout=70)
+    if process.returncode:
+        raise AppError("PROJECT_APP_DRIVE_FAILED_" + args[1])
+    return json.loads(process.stdout[process.stdout.find("{"):])
+
+
+def transfer_owner(email, approved, run=drive):
+    if email != OWNER_EMAIL:
+        raise AppError("PROJECT_APP_OWNER_NOT_ALLOWED")
+    if not approved:
+        raise AppError("PROJECT_APP_TRANSFER_NOT_APPROVED")
+    # Bot keeps full_access (remove_old_owner=false); the Base stays where it is.
+    run("permission.members", "transfer_owner", "--token", BASE, "--type", "bitable",
+        "--old-owner-perm", "full_access", "--stay-put",
+        "--data", json.dumps({"member_type": "email", "member_id": email}), "--yes")
+    return {"owner_transferred": True, "bot_perm": "full_access", "writes": 1, "record_writes": 0}
+
+
 def probe(runner, app):
     base = runner("+base-get", "--base-token", BASE)
     info = [r for r in collect(base) if r.get("app_token") == BASE or r.get("base_token") == BASE]
@@ -192,6 +261,9 @@ def reconcile(mode, app, runner=cli, workspace=""):
     specs = build_specs()
     if mode == "move-in":
         return move_in(runner, workspace)
+    if mode == "transfer-owner":
+        return transfer_owner(os.environ.get("FEISHU_NEW_OWNER_EMAIL", "").strip().lower(),
+                              os.environ.get("PROJECT_APP_TRANSFER") == "1")
     if mode == "probe":
         return {**probe(runner, app), "writes": 0}
     if not app:
@@ -205,7 +277,7 @@ def reconcile(mode, app, runner=cli, workspace=""):
     for spec in specs:
         if spec["name"] in existing and existing[spec["name"]] != spec["type"]:
             raise AppError("PROJECT_APP_BLOCK_TYPE_CONFLICT")
-    missing = [s for s in specs if s["name"] not in existing]
+    missing = with_columns([s for s in specs if s["name"] not in existing], table_fields(runner))
     if mode == "plan":
         return {"page": pid, "missing": [s["name"] for s in missing], "writes": 0}
     writes = 0

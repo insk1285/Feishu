@@ -25,6 +25,10 @@ class FakeRunner:
             a = dict(zip(args[1::2], args[2::2]))
             self.blocks.append({"name": a["--name"], "type": a["--type"]})
             return {"data": {"block": {"block_id": "wgt" + str(len(self.blocks))}}}
+        if op == "+field-list":
+            names = [*m.EDITABLE_FIELDS, *m.KEY_COLUMNS, "Source Key", "Evidence"]
+            return {"data": {"fields": [{"field_id": "fld%d" % i, "name": n}
+                                        for i, n in enumerate(names)], "total": len(names)}}
         if op == "+workspace-entity-list":
             assert "30" in args
             return {"data": {"entities": self.entities, "has_more": False}}
@@ -91,6 +95,49 @@ class ReconcileTests(unittest.TestCase):
         out = m.reconcile("probe", "", FakeRunner())
         self.assertEqual(out["writes"], 0)
         self.assertIn("workspace_token", out["base_workspace_keys"])
+
+
+class ColumnTests(unittest.TestCase):
+    def test_full_table_has_every_field_editable_first(self):
+        names = ["Source Key", *m.KEY_COLUMNS, *m.EDITABLE_FIELDS, "Evidence"]
+        cols = [c["field_name"] for c in m.list_columns(names, True)]
+        self.assertEqual(sorted(cols), sorted(names))
+        self.assertEqual(cols[0], "Project Display Name")
+        self.assertEqual(cols[1:1 + len(m.EDITABLE_FIELDS)], list(m.EDITABLE_FIELDS))
+
+    def test_short_list_stops_at_key_columns(self):
+        names = [*m.KEY_COLUMNS, *m.EDITABLE_FIELDS, "Evidence"]
+        cols = [c["field_name"] for c in m.list_columns(names, False)]
+        self.assertNotIn("Evidence", cols)
+
+    def test_missing_field_stops(self):
+        with self.assertRaisesRegex(m.AppError, "FIELD_MISSING"):
+            m.list_columns(list(m.KEY_COLUMNS), True)
+
+    def test_apply_sends_columns(self):
+        r = FakeRunner()
+        m.reconcile("apply", "app1", r)
+        import json
+        last = [c for c in r.calls if c[0] == "+app-block-create"][-1]
+        cfg = json.loads(dict(zip(last[1::2], last[2::2]))["--data-config"])
+        self.assertEqual(cfg["columns"][0], {"type": "field", "field_name": "Project Display Name"})
+
+
+class TransferTests(unittest.TestCase):
+    def test_only_allow_listed_and_approved(self):
+        calls = []
+        with self.assertRaises(m.AppError):
+            m.transfer_owner("someone@else.com", True, lambda *a: calls.append(a))
+        with self.assertRaises(m.AppError):
+            m.transfer_owner(m.OWNER_EMAIL, False, lambda *a: calls.append(a))
+        self.assertEqual(calls, [])
+
+    def test_keeps_bot_full_access(self):
+        calls = []
+        m.transfer_owner(m.OWNER_EMAIL, True, lambda *a: calls.append(a))
+        args = calls[0]
+        self.assertIn("full_access", args)
+        self.assertNotIn("--remove-old-owner", args)
 
 
 class MoveInTests(unittest.TestCase):
