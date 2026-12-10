@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project-to-payment handoff. No invoice-only completion or guessed bank receipts.
+"""Project-to-payment handoff. Verified final invoices, never guessed receipts.
 
 Feishu Project Progress Board remains the one per-project system of record.
 Bank/ERP attestations are user-owned. Automated receipt evidence must be
@@ -13,6 +13,9 @@ PAYMENT="PAYMENT_FOLLOWUP"
 ARCHIVE="PAID_ARCHIVED"
 SOURCE_RECEIPT="FEISHU_LATEST_PAYMENT_RECEIPT"
 SOURCE_RECHECK_STATUS="SOURCE_RECHECK_REQUIRED"
+FINAL_INVOICE_HANDOFF="ALL_SUBPROJECTS_FINAL_INVOICE_VERIFIED"
+FINAL_INVOICE_STAGE="Invoice issued [QQ confirmed]"
+FINAL_INVOICE_PHASE="06 Invoice 발행"
 
 EVIDENCE_FIELDS=(
     "Payment Invoice No","Bank Receipt Reference","Verified Invoice KRW",
@@ -39,8 +42,37 @@ def complete_event(value):
         or re.fullmatch(r"(?:project\s+)?(?:completed|finished|closed|delivered)",text)
     )
 
-def completion_evidence(css_stage,lifecycle_rows):
-    records=[str(x or "") for x in [css_stage]]
+def final_invoice_notice(row):
+    """Lifecycle projection of an original final Invoice & Statement notice.
+
+    The lifecycle writer verifies the exact X/J/invoice attachment identity
+    and gross. A bare status, prepayment ledger or an advance invoice is not
+    such proof. An unbilled/open statement prevents final invoice handoff.
+    """
+    return (cell(row,"CSS Stage (legacy)") == FINAL_INVOICE_STAGE
+            and bool(re.fullmatch(r"X\d+SC\d+-Z\d+",cell(row,"Project / Sub-project").upper()))
+            and bool(re.fullmatch(r"[1-9]\d*(?:\.0+)?",cell(row,"Invoice Count")))
+            and parsed_amount(cell(row,"Invoice Actual KRW")) is not None
+            and cell(row,"Feishu Status (latest)") not in {"","NOT_IN_FEISHU_SOURCE"}
+            and not re.search(r"cancel",cell(row,"Feishu Status (latest)"),re.I))
+
+def final_invoice_closed(row):
+    return (final_invoice_notice(row)
+            and cell(row,"Billing Classification")=="ISSUED (BALANCE UNVERIFIED)"
+            and cell(row,"Pending Amount Evidence")=="NO_OPEN_STATEMENT"
+            and not cell(row,"Open Statement Numbers")
+            and not cell(row,"Pending KRW Verified"))
+
+def completion_evidence(css_stage,lifecycle_rows,exact_invoice_scope=False):
+    # Latest original final-invoice evidence takes precedence over legacy
+    # SIF/sample/Online stage labels, but never close a different or partial X.
+    rows=list(lifecycle_rows or [])
+    notices=[final_invoice_notice(r) for r in rows]
+    if any(notices):
+        if exact_invoice_scope and all(final_invoice_closed(r) for r in rows):
+            return FINAL_INVOICE_HANDOFF
+        return ("PARTIAL_SUBPROJECT_COMPLETION_REVIEW" if len(rows)>1
+                else "MULTIPLE_SUBPROJECTS_COMPLETION_REVIEW")
     stages=[
         cell(row,"CSS Stage (legacy)") or cell(row,"Feishu Status (latest)")
         for row in (lifecycle_rows or [])
@@ -94,7 +126,7 @@ def finalize(row,receipt_fields=None):
     item=dict(row)
     completion=cell(item,"Completion Evidence")
     ended=completion in {"CSS_EXPLICIT_FINAL_HANDOFF","LIFECYCLE_EXPLICIT_FINAL_HANDOFF",
-                         "ALL_SUBPROJECTS_FINAL_REPORT_VERIFIED"}
+                         "ALL_SUBPROJECTS_FINAL_REPORT_VERIFIED",FINAL_INVOICE_HANDOFF}
     receipt_fields=receipt_fields or {}
     verified=verified_full_payment(receipt_fields)
     manual=manual_receipt(receipt_fields)
@@ -136,7 +168,8 @@ def finalize(row,receipt_fields=None):
             item["Payment State"]="PAYMENT_EVIDENCE_REVIEW" if any(
                 cell(receipt_fields,k) for k in EVIDENCE_FIELDS
             ) else "RECEIPT_NOT_VERIFIED"
-            item["Next Action"]="프로젝트 완료 · Invoice / 입금 증빙 확인"
+            item["Next Action"]=("최종 Invoice 발행 확인 · 실제 입금 및 최신 미수 원장 대조"
+                if completion==FINAL_INVOICE_HANDOFF else "프로젝트 완료 · Invoice / 입금 증빙 확인")
     else:
         item["Workflow Lane"]=ACTIVE
         item["Payment State"]="NOT_YET_DUE_OR_NOT_VERIFIED"
