@@ -8,7 +8,8 @@ def page(items, key="items"):
 
 
 class FakeRunner:
-    def __init__(self, blocks=None, pages=None):
+    def __init__(self, blocks=None, pages=None, entities=None):
+        self.entities = list(entities or [])
         self.blocks = list(blocks or [])
         self.pages = pages if pages is not None else [{"page_id": "pge1", "name": m.PAGE_NAME}]
         self.calls = []
@@ -24,6 +25,12 @@ class FakeRunner:
             a = dict(zip(args[1::2], args[2::2]))
             self.blocks.append({"name": a["--name"], "type": a["--type"]})
             return {"data": {"block": {"block_id": "wgt" + str(len(self.blocks))}}}
+        if op == "+workspace-entity-list":
+            assert "30" in args
+            return {"data": {"entities": self.entities, "has_more": False}}
+        if op == "+workspace-move-in":
+            self.entities.append({"token": dict(zip(args[1::2], args[2::2]))["--entity-token"]})
+            return {"data": {}}
         if op == "+base-get":
             return {"data": {"app": {"app_token": m.BASE, "workspace_token": "w"}}}
         if op == "+app-get":
@@ -84,6 +91,22 @@ class ReconcileTests(unittest.TestCase):
         out = m.reconcile("probe", "", FakeRunner())
         self.assertEqual(out["writes"], 0)
         self.assertIn("workspace_token", out["base_workspace_keys"])
+
+
+class MoveInTests(unittest.TestCase):
+    def test_moves_once_then_noop(self):
+        r = FakeRunner()
+        self.assertEqual(m.reconcile("move-in", "", r, workspace="w")["writes"], 1)
+        self.assertEqual(m.reconcile("move-in", "", r, workspace="w")["writes"], 0)
+        self.assertEqual(sum(c[0] == "+workspace-move-in" for c in r.calls), 1)
+
+    def test_needs_workspace(self):
+        with self.assertRaises(m.AppError):
+            m.reconcile("move-in", "", FakeRunner())
+
+    def test_pages_listed_under_pages_key(self):
+        self.assertEqual(m.listing({"data": {"pages": [1], "has_more": False}},
+                                   ("items", "pages")), ([1], None))
 
 
 if __name__ == "__main__":

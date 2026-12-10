@@ -11,6 +11,9 @@ rewritten from the CSS source, so the page says so next to the table.
 Modes:
   probe  read-only. Reads the Base, the App (if a token is given) and its pages.
   plan   read-only. Lists the components apply would create.
+  move-in  puts the Sales Base into the App's Workspace (the bot owns the
+         Base, so a person cannot). Reads the Workspace first; a Base already
+         there is left alone. Needs the bot to be a Workspace member.
   apply  creates the missing components on the page, one at a time. Never
          updates, deletes or moves an existing component, and never writes
          records. The App itself is made by a person in the Feishu UI, so it
@@ -44,7 +47,7 @@ NOTE_TEXT = (
 # per-project lists become list components below.
 APP_CHART_TYPES = {"column", "bar", "line", "pie", "ring", "area", "combo",
                    "scatter", "funnel", "wordCloud", "radar", "statistics"}
-MODES = ("probe", "plan", "apply")
+MODES = ("probe", "plan", "move-in", "apply")
 
 
 class AppError(RuntimeError):
@@ -91,25 +94,29 @@ def build_specs():
     return specs
 
 
-def listing(response, key):
-    """Exactly one items/has_more envelope; returns (items, page_token|None)."""
-    rows = [r for r in collect(response) if isinstance(r.get(key), list) and "has_more" in r]
+def listing(response, keys):
+    """Exactly one envelope holding one of keys and has_more; (items, token|None)."""
+    rows = [r for r in collect(response) if "has_more" in r
+            and any(isinstance(r.get(k), list) for k in keys)]
     if len(rows) != 1:
         raise AppError("PROJECT_APP_LIST_UNREADABLE")
     env = rows[0]
+    found = [env[k] for k in keys if isinstance(env.get(k), list)]
+    if len(found) != 1:
+        raise AppError("PROJECT_APP_LIST_UNREADABLE")
     if env["has_more"] is False:
-        return env[key], None
+        return found[0], None
     token = env.get("page_token")
     if env["has_more"] is not True or not isinstance(token, str) or not token:
         raise AppError("PROJECT_APP_INCOMPLETE_LIST")
-    return env[key], token
+    return found[0], token
 
 
-def read_all(runner, args, key):
+def read_all(runner, args, keys, page_size="100"):
     items, seen, token = [], set(), None
     while True:
-        page = runner(*args, "--page-size", "100", *(["--page-token", token] if token else []))
-        rows, token = listing(page, key)
+        page = runner(*args, "--page-size", page_size, *(["--page-token", token] if token else []))
+        rows, token = listing(page, keys)
         items += rows
         if token is None:
             return items
@@ -119,7 +126,7 @@ def read_all(runner, args, key):
 
 
 def find_page(runner, app):
-    pages = read_all(runner, ["+app-page-list", "--app-token", app], "items")
+    pages = read_all(runner, ["+app-page-list", "--app-token", app], ("items", "pages"))
     hits = [p for p in pages if isinstance(p, dict) and p.get("name") == PAGE_NAME]
     if len(hits) > 1:
         raise AppError("PROJECT_APP_DUPLICATE_PAGE")
@@ -132,7 +139,8 @@ def find_page(runner, app):
 
 
 def block_names(runner, app, page):
-    rows = read_all(runner, ["+app-block-list", "--app-token", app, "--page-id", page], "items")
+    rows = read_all(runner, ["+app-block-list", "--app-token", app, "--page-id", page],
+                    ("items", "blocks"))
     names = {}
     for row in rows:
         name = row.get("name") if isinstance(row, dict) else None
@@ -142,6 +150,26 @@ def block_names(runner, app, page):
             raise AppError("PROJECT_APP_DUPLICATE_BLOCK")
         names[name] = row.get("type")
     return names
+
+
+def workspace_bases(runner, workspace):
+    rows = read_all(runner, ["+workspace-entity-list", "--workspace-token", workspace,
+                             "--type", "base"], ("entities", "items"), page_size="30")
+    tokens = [r.get("token") for r in rows if isinstance(r, dict)]
+    if any(not isinstance(t, str) or not t for t in tokens):
+        raise AppError("PROJECT_APP_WORKSPACE_ENTITY_UNREADABLE")
+    return set(tokens)
+
+
+def move_in(runner, workspace):
+    if not workspace:
+        raise AppError("PROJECT_APP_WORKSPACE_TOKEN_REQUIRED")
+    if BASE in workspace_bases(runner, workspace):
+        return {"base_in_workspace": True, "writes": 0}
+    runner("+workspace-move-in", "--workspace-token", workspace, "--entity-token", BASE)
+    if BASE not in workspace_bases(runner, workspace):
+        raise AppError("PROJECT_APP_MOVE_IN_READBACK_FAILED")
+    return {"base_in_workspace": True, "writes": 1, "record_writes": 0}
 
 
 def probe(runner, app):
@@ -158,10 +186,12 @@ def probe(runner, app):
     return out
 
 
-def reconcile(mode, app, runner=cli):
+def reconcile(mode, app, runner=cli, workspace=""):
     if mode not in MODES:
         raise AppError("PROJECT_APP_BAD_MODE")
     specs = build_specs()
+    if mode == "move-in":
+        return move_in(runner, workspace)
     if mode == "probe":
         return {**probe(runner, app), "writes": 0}
     if not app:
@@ -201,7 +231,9 @@ def main():
     if os.environ.get("FEISHU_BASE_APP_TOKEN") != BASE:
         raise AppError("PROJECT_APP_REFUSE_OTHER_BASE")
     app = (os.environ.get("FEISHU_PROJECT_APP_TOKEN") or "").strip()
-    print("PROJECT_APP_PASS " + json.dumps(reconcile(args.mode, app), ensure_ascii=False))
+    workspace = (os.environ.get("FEISHU_WORKSPACE_TOKEN") or "").strip()
+    print("PROJECT_APP_PASS " + json.dumps(reconcile(args.mode, app, workspace=workspace),
+                                           ensure_ascii=False))
 
 
 if __name__ == "__main__":
