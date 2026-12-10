@@ -1,0 +1,76 @@
+name: Feishu Project View Coverage (Read Only)
+
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/project_view_coverage_readonly.py'
+      - 'automation/feishu/test_project_view_coverage_readonly.py'
+      - 'automation/feishu/project_sif_followup_audit.py'
+      - 'automation/feishu/test_project_sif_followup_audit.py'
+      - 'automation/feishu/project_sif_decision.py'
+      - '.github/workflows/feishu-project-view-coverage-readonly.yml'
+  push:
+    branches: [audit/feishu-project-view-coverage-20261117]
+    paths:
+      - 'automation/feishu/project_view_coverage_readonly.py'
+      - 'automation/feishu/test_project_view_coverage_readonly.py'
+      - '.github/workflows/feishu-project-view-coverage-readonly.yml'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Read-only general project coverage or exact SIF followup view parity'
+        type: choice
+        options: [general, sif]
+        default: general
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify no-write safety and project view partition test cases
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_project_view_coverage_readonly.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_project_sif_followup_audit.py' -v
+          python3 -m py_compile automation/feishu/project_view_coverage_readonly.py automation/feishu/project_sif_followup_audit.py
+
+  production-metadata-read:
+    needs: offline-tests
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.offline-tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 18
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_PROJECT_VIEW_AUDIT_MODE: plan
+      PROJECT_COVERAGE_SCOPE: ${{ inputs.scope || 'general' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Read-only count of ALL/Active/Billing/Archived and outside records
+        run: |
+          if [ "$PROJECT_COVERAGE_SCOPE" = sif ]; then
+            python3 automation/feishu/project_sif_followup_audit.py
+          else
+            python3 automation/feishu/project_view_coverage_readonly.py
+          fi
+          {
+            echo '## Feishu view coverage is not payment or quote certification'
+            echo 'Only view membership, aggregate project states and view filter metadata were read.'
+            echo 'No customer details, Invoice amounts, Feishu business writes or SFDC saves.'
+            echo 'The three operational views are not all Base views. Exact owner-scope categories distinguish other-owner records from evidence and membership review; none imply settlement.'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -20,7 +20,7 @@ def run(event="schedule",conclusion="success",id=42601304874):
     return {"id":id,"event":event,"status":"completed","conclusion":conclusion,
             "run_started_at":"2026-11-09T10:30:04Z",
             "updated_at":"2026-11-09T10:35:20Z",
-            "html_url":"https://github.com/kimtk94/Codex/actions/runs/"+str(id),
+            "html_url":"https://github.com/insk1285/Feishu/actions/runs/"+str(id),
             "head_branch":"main"}
 
 class RunHistoryTests(unittest.TestCase):
@@ -103,7 +103,7 @@ class RunHistoryTests(unittest.TestCase):
     def test_readback_is_value_based_and_preserves_link(self):
         desired={"Run Key":"SFDC:123","실행 상태":"SUCCESS","실제 소요 분":5.2,
                  "실행 링크":{"text":"GitHub 실행 로그",
-                              "link":"https://github.com/kimtk94/Codex/actions/runs/123"},
+                              "link":"https://github.com/insk1285/Feishu/actions/runs/123"},
                  "최종 확인 KST":"now"}
         self.assertTrue(h.visible_equal(desired,desired))
         changed=dict(desired,**{"원본 검증":"FAIL"})

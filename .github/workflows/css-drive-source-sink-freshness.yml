@@ -1,0 +1,54 @@
+name: CSS Drive Source-Sink Freshness (Read Only)
+on:
+  workflow_call:
+    # Integrity HOLD Board runs this audit twice a day; HOLD (exit 2) is
+    # recorded there instead of failing this run. ERROR still fails.
+    inputs:
+      board:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/css_drive_source_sink_guard.py'
+      - 'scripts/test_css_drive_source_sink_guard.py'
+      - '.github/workflows/css-drive-source-sink-freshness.yml'
+  pull_request:
+    paths:
+      - 'scripts/css_drive_source_sink_guard.py'
+      - 'scripts/test_css_drive_source_sink_guard.py'
+      - '.github/workflows/css-drive-source-sink-freshness.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test source/sink statuses and privacy
+        run: python3 -m unittest discover -s scripts -p test_css_drive_source_sink_guard.py -v
+
+  live-readonly:
+    needs: synthetic
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment: TaehoonServer
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only Google client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Compare source mail freshness and WEB_EXPORT
+        run: python3 automation/ops/hold_gate.py drive_sink_freshness -- python3 scripts/css_drive_source_sink_guard.py
+        env:
+          HOLD_BOARD: ${{ inputs.board == true && 'true' || 'false' }}

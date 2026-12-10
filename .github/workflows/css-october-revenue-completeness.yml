@@ -1,0 +1,114 @@
+name: CSS October Revenue Completeness Audit Read Only
+
+on:
+  pull_request:
+    paths:
+      - 'automation/css_mail/october_revenue_completeness_audit.py'
+      - 'automation/css_mail/annual_gap_membership_audit.py'
+      - 'automation/css_mail/qq_gap_original_metadata_audit.py'
+      - 'automation/css_mail/test_qq_gap_original_metadata_audit.py'
+      - 'automation/css_mail/test_annual_gap_membership_audit.py'
+      - 'automation/css_mail/test_october_revenue_completeness_audit.py'
+      - '.github/workflows/css-october-revenue-completeness.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'automation/css_mail/october_revenue_completeness_audit.py'
+      - 'automation/css_mail/annual_gap_membership_audit.py'
+      - 'automation/css_mail/qq_gap_original_metadata_audit.py'
+      - 'automation/css_mail/test_qq_gap_original_metadata_audit.py'
+      - 'automation/css_mail/test_annual_gap_membership_audit.py'
+      - 'automation/css_mail/test_october_revenue_completeness_audit.py'
+      - '.github/workflows/css-october-revenue-completeness.yml'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['CSS Verified Net Revenue VAT Audit']
+    types: [completed]
+    branches: [main]
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: css-oct-revenue-completeness
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read-only Google API dependencies
+        run: python -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Test no-overcount, VAT calculation, owner and GL scope
+        working-directory: automation/css_mail
+        run: |
+          python -m py_compile october_revenue_completeness_audit.py test_october_revenue_completeness_audit.py
+          python -m unittest -v test_october_revenue_completeness_audit test_annual_gap_membership_audit test_qq_gap_original_metadata_audit
+
+  audit:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: test
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 7
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read-only Google API dependencies
+        run: python -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Audit original October QQ and ERP evidence without changing financial data
+        run: python automation/css_mail/october_revenue_completeness_audit.py
+
+  annual-gap-membership:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: test
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 7
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read-only Google API dependencies
+        run: python -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Reconcile gap membership against covered Monthly and canonical IDs
+        run: python automation/css_mail/annual_gap_membership_audit.py
+
+  qq-gap-original-metadata:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: test
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 12
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read-only clients
+        run: python -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Verify exact original UID-bound attachment metadata (no replay)
+        run: python automation/css_mail/qq_gap_original_metadata_audit.py

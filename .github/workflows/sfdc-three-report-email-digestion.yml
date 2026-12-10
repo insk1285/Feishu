@@ -1,0 +1,235 @@
+name: SFDC Three Report Mail Digestion
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      apply_staging:
+        description: 'Write validated raw reports into isolated SFDC Email staging tabs'
+        type: boolean
+        default: false
+  # No workflow_run dependency: this one Action fetches QQ mail, parses reports,
+  # validates freshness, updates Quote KPIs, and refreshes native chart widgets.
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  push:
+    branches: [main]
+    paths:
+      - 'automation/sfdc/three_report_email_ingest.py'
+      - 'automation/feishu/sfdc_quote_report_bridge.py'
+      - 'automation/feishu/sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_report_bridge.py'
+      - 'automation/sfdc/report_fallback_gate.py'
+      - 'automation/sfdc/test_report_fallback_gate.py'
+      - 'automation/sfdc/report_slot_recovery.py'
+      - 'automation/sfdc/source_freshness_guard.py'
+      - 'automation/sfdc/test_source_freshness_guard.py'
+      - 'automation/sfdc/test_report_slot_recovery.py'
+      - 'automation/sfdc/three_report_relationship_qc.py'
+      - 'automation/sfdc/three_report_verified_views.py'
+      - 'automation/sfdc/three_report_mail_evidence.py'
+      - 'automation/sfdc/three_report_thread_evidence.py'
+      - 'automation/sfdc/three_report_subject_pairs.py'
+      - 'automation/sfdc/test_three_report_subject_pairs.py'
+      - 'automation/sfdc/test_three_report_thread_evidence.py'
+      - 'automation/sfdc/test_three_report_mail_evidence.py'
+      - 'automation/sfdc/test_three_report_verified_views.py'
+      - 'automation/feishu/sales_metrics_sync.py'
+      - 'automation/feishu/test_sales_metrics_scope.py'
+      - 'automation/feishu/weekly_quote_review.py'
+      - 'automation/feishu/quote_process_amount.py'
+      - 'automation/feishu/weekly_quote_review_layout.py'
+      - 'automation/feishu/test_weekly_quote_review_layout.py'
+      - 'automation/feishu/shortcut_chart_dashboards.py'
+      - 'automation/feishu/quote_dashboard_preview.py'
+      - 'automation/feishu/test_quote_dashboard_preview.py'
+      - '.github/workflows/sfdc-three-report-email-digestion.yml'
+  pull_request:
+    paths:
+      - 'automation/sfdc/three_report_subject_pairs.py'
+      - 'automation/sfdc/test_three_report_subject_pairs.py'
+      - 'automation/sfdc/three_report_mail_evidence.py'
+      - 'automation/sfdc/test_three_report_mail_evidence.py'
+      - 'automation/sfdc/three_report_verified_views.py'
+      - 'automation/sfdc/test_three_report_verified_views.py'
+      - 'automation/sfdc/three_report_email_ingest.py'
+      - 'automation/feishu/sfdc_quote_report_bridge.py'
+      - 'automation/feishu/sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_report_bridge.py'
+      - 'automation/sfdc/report_fallback_gate.py'
+      - 'automation/sfdc/test_report_fallback_gate.py'
+      - 'automation/sfdc/report_slot_recovery.py'
+      - 'automation/sfdc/source_freshness_guard.py'
+      - 'automation/sfdc/test_source_freshness_guard.py'
+      - 'automation/sfdc/test_report_slot_recovery.py'
+      - 'automation/sfdc/test_three_report_email_ingest.py'
+      - 'automation/sfdc/test_three_report_header_prefilter.py'
+      - 'automation/sfdc/three_report_relationship_qc.py'
+      - 'automation/feishu/sales_metrics_sync.py'
+      - 'automation/feishu/weekly_quote_review.py'
+      - 'automation/feishu/quote_process_amount.py'
+      - 'automation/feishu/weekly_quote_review_layout.py'
+      - 'automation/feishu/test_weekly_quote_review_layout.py'
+      - 'automation/feishu/shortcut_chart_dashboards.py'
+      - 'automation/feishu/quote_dashboard_preview.py'
+      - 'automation/feishu/test_quote_dashboard_preview.py'
+      - '.github/workflows/sfdc-three-report-email-digestion.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('sfdc-three-report-pr-{0}', github.event.pull_request.number) || 'sales-weekly-writer' }}
+  cancel-in-progress: false
+jobs:
+  validate-and-stage:
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      SFDC_QQ_MAIL_CACHE_PATH: '/tmp/sfdc-qq-mail-snapshot.jsonl'
+      SFDC_REQUIRE_ALL_REPORTS: 'false'
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      FEISHU_METRIC_MODE: ${{ github.event_name == 'pull_request' && 'plan' || (github.event_name == 'workflow_dispatch' && inputs.apply_staging != true) && 'plan' || 'apply' }}
+      FEISHU_METRIC_SCOPE: quote
+      FEISHU_PORTAL_MODE: apply
+      FEISHU_DASHBOARD_MODE: apply
+      SFDC_REPORT_DRY_RUN: ${{ github.event_name == 'pull_request' && 'true' || (github.event_name == 'workflow_dispatch' && inputs.apply_staging != true) && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install 'openpyxl>=3.1,<4' 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Run offline parser regression tests
+        run: python automation/sfdc/test_three_report_email_ingest.py
+      - name: Verify headers-first IMAP report filtering offline
+        run: python -m unittest discover -s automation/sfdc -p 'test_three_report_header_prefilter.py' -v
+      - name: Test verified relation views
+        run: python automation/sfdc/test_three_report_verified_views.py
+      - name: Test directional QQ mail evidence offline
+        run: python automation/sfdc/test_three_report_mail_evidence.py
+      - name: Test exact subject identifier audit offline
+        run: python automation/sfdc/test_three_report_thread_evidence.py
+      - name: Test same-subject QQ mail evidence offline
+        run: python automation/sfdc/test_three_report_subject_pairs.py
+      - name: Verify the latest subscription-slot freshness gate offline
+        run: python -m unittest discover -s automation/sfdc -p 'test_source_freshness_guard.py' -v
+      - name: Verify isolated Quote KPI scope
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_weekly_quote_review.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_quote_dashboard_preview.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_weekly_quote_review_layout.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_sales_metrics_scope.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_quote_process_amount.py' -v
+          python3 -m py_compile automation/feishu/sales_metrics_sync.py automation/feishu/shortcut_chart_dashboards.py automation/feishu/native_dashboard_cli.py
+      - name: Read authorized subscription mail and conditionally stage
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python automation/sfdc/three_report_email_ingest.py
+      - name: Audit staged Lead-Opportunity-Quote relationships (read only)
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python automation/sfdc/three_report_relationship_qc.py
+      - name: Refresh generated SFDC relationship views
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        env:
+          SFDC_RELATIONS_APPLY: 'true'
+        run: python automation/sfdc/three_report_verified_views.py
+      - name: Assess QQ mail contact evidence (read only)
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        env:
+          SFDC_MAIL_EVIDENCE_APPLY: 'true'
+        run: python automation/sfdc/three_report_mail_evidence.py
+      - name: Check QQ exact ID thread evidence (read only)
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        env:
+          SFDC_THREAD_EVIDENCE_APPLY: 'true'
+        run: python automation/sfdc/three_report_thread_evidence.py
+      - name: Cool down Sheets read quota before final QQ audit
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: sleep 75
+      - name: Refresh same-subject review snapshot
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        env:
+          SFDC_SUBJECT_PAIR_APPLY: 'true'
+        run: python automation/sfdc/three_report_subject_pairs.py
+      - name: Check current 09/12/17 report slot after staging
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python automation/sfdc/source_freshness_guard.py
+      - name: Publish only SFDC Quote Review and Weekly KPI (not Payment or Monthly)
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python3 automation/feishu/sales_metrics_sync.py
+      - uses: actions/setup-node@v4
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        with:
+          node-version: '22'
+      - name: Install official Feishu native dashboard CLI
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: npm install --global '@larksuite/cli@1.0.99'
+      - name: Authenticate Feishu for Quote native charts
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: |
+          printf '%s' "$FEISHU_APP_SECRET" | lark-cli profile add --name sfdc-report-unified --app-id "$FEISHU_APP_ID" --brand feishu --app-secret-stdin
+          lark-cli profile use sfdc-report-unified
+      - name: Configure and verify editable five-week Quote decision grid
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python3 automation/feishu/weekly_quote_review_layout.py
+      - name: Refresh and verify native Quote trend dashboards
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging) }}
+        run: python3 automation/feishu/shortcut_chart_dashboards.py
+      - name: Publish source and destination evidence to GitHub run summary
+        if: always()
+        run: |
+          echo 'SFDC source: QQ Report mail / source received times are authoritative.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'SFDC sink: Weekly Quote KPI and Quote Review only after freshness PASS.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Payment, Online and Monthly are exclusively owned by Feishu Sources Unified.' >> "$GITHUB_STEP_SUMMARY"
+
+  mirror-quotation-details:
+    name: QQ Quotation detail → Feishu receipt-evidenced mirror
+    needs: validate-and-stage
+    # Separate job so a broken Quote process mirror cannot write to or
+    # silently mask the other Lead/Oppo/Quote dashboard steps.
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.apply_staging == true) && needs.validate-and-stage.result == 'success' }}
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install trusted Google Sheet transport
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Validate source/sink mapping regression before accessing Feishu
+        run: |
+          python3 -m py_compile automation/feishu/sfdc_quote_report_bridge.py
+          python3 -m unittest discover -s automation/feishu -p test_sfdc_quote_report_bridge.py -v
+          python3 -m unittest discover -s automation/feishu -p test_sfdc_quote_reference_preindex.py -v
+      - name: Verify QQ attachment SHA256 and source mail Date, not Quote Created Date
+        run: python3 automation/feishu/sfdc_quote_report_bridge.py audit
+      - name: Mirror exact current Quotation details to user-owned Feishu Base
+        run: python3 automation/feishu/sfdc_quote_report_bridge.py sync
+      - name: Preclassify Quote references and shared Product plus Gb project types
+        run: python3 automation/feishu/sfdc_quote_reference_preindex.py sync
+      - name: Persist explicit semantic freshness in GitHub run summary
+        if: always()
+        run: |
+          echo 'QUOTATION_SOURCE=SFDC_EMAIL_QUOTATION_RAW;EVIDENCE=QQ_IMAP_SHA256' >> "$GITHUB_STEP_SUMMARY"
+          echo 'PROCESS_REPORT_EXPORT_DATE=UNVERIFIED;SOURCE_MAIL_RECEIVED_SEPARATE' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Feishu Bitable sink readback is required; job success alone is not source freshness.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'CRM_WRITES=0;VERCEL_WRITES=0' >> "$GITHUB_STEP_SUMMARY"

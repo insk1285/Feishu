@@ -1,0 +1,135 @@
+name: Feishu Native Sales Home
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  push:
+    branches: [main, feat/feishu-native-sales-home-20261106, 'feat/feishu-curated-sales-home-*']
+    paths:
+      - 'automation/feishu/sales_native_home.py'
+      - 'automation/feishu/test_sales_native_home.py'
+      - 'automation/feishu/sort_sales_home.py'
+      - 'automation/feishu/shortcut_chart_dashboards.py'
+      - 'automation/feishu/native_dashboard_cli.py'
+      - 'automation/feishu/test_native_cli_rate_limit.py'
+      - 'automation/feishu/weekly_quote_live_chart.py'
+      - 'automation/feishu/test_weekly_quote_live_chart.py'
+      - 'automation/feishu/weekly_quote_dashboard_layout.py'
+      - 'automation/feishu/test_weekly_quote_dashboard_layout.py'
+      - 'automation/feishu/monthly_revenue_dashboard_layout.py'
+      - 'automation/feishu/test_monthly_revenue_dashboard_layout.py'
+      - 'automation/feishu/quote_dashboard_preview.py'
+      - 'automation/feishu/test_quote_dashboard_preview.py'
+      - 'automation/feishu/shortcut_links_audit.py'
+      - 'automation/feishu/test_shortcut_links_audit.py'
+      - 'automation/feishu/test_shortcut_chart_dashboards.py'
+      - 'automation/feishu/test_sort_sales_home.py'
+      - '.github/workflows/feishu-native-sales-home.yml'
+  pull_request:
+    paths:
+      - 'automation/feishu/sales_native_home.py'
+      - 'automation/feishu/test_sales_native_home.py'
+      - 'automation/feishu/sort_sales_home.py'
+      - 'automation/feishu/test_sort_sales_home.py'
+      - 'automation/feishu/shortcut_chart_dashboards.py'
+      - 'automation/feishu/weekly_quote_dashboard_layout.py'
+      - 'automation/feishu/test_weekly_quote_dashboard_layout.py'
+      - 'automation/feishu/monthly_revenue_dashboard_layout.py'
+      - 'automation/feishu/test_monthly_revenue_dashboard_layout.py'
+      - 'automation/feishu/quote_dashboard_preview.py'
+      - 'automation/feishu/test_quote_dashboard_preview.py'
+      - 'automation/feishu/shortcut_links_audit.py'
+      - 'automation/feishu/test_shortcut_links_audit.py'
+      - 'automation/feishu/test_shortcut_chart_dashboards.py'
+      - '.github/workflows/feishu-native-sales-home.yml'
+  workflow_run:
+    workflows: ['Feishu Sales SIF Invoice Weekly KPI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      mode:
+        description: 'plan checks links read-only; apply builds Feishu native Home'
+        type: choice
+        required: true
+        options: [plan, apply]
+        default: plan
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'feishu-native-sales-home' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Native home offline tests
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_sales_native_home.py' -v
+          python3 -m py_compile automation/feishu/sales_native_home.py automation/feishu/sort_sales_home.py automation/feishu/shortcut_chart_dashboards.py
+          python3 -m unittest discover -s automation/feishu -p 'test_shortcut_chart_dashboards.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_native_cli_rate_limit.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_weekly_quote_live_chart.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_weekly_quote_dashboard_layout.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_monthly_revenue_dashboard_layout.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_quote_dashboard_preview.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_shortcut_links_audit.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_sort_sales_home.py' -v
+  home:
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && needs.test.result == 'success' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 25
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      FEISHU_PORTAL_MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'apply' || (github.event_name == 'workflow_dispatch' && inputs.mode || 'plan') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official Lark CLI for saved view sorting
+        run: npm install --global '@larksuite/cli@1.0.99'
+      - name: Configure ephemeral Feishu app identity
+        run: |
+          printf '%s' "$FEISHU_APP_SECRET" | lark-cli profile add --name css-home-sort --app-id "$FEISHU_APP_ID" --brand feishu --app-secret-stdin
+          lark-cli profile use css-home-sort
+      # A withheld Weekly KPI value fails this check by design. The portal,
+      # view order and shortcut audit below do not depend on that value, so
+      # they still run; the chart layouts wait, and the job fails at the end.
+      - name: Verify native Weekly and Monthly graph dashboards
+        id: charts
+        continue-on-error: true
+        run: python3 automation/feishu/shortcut_chart_dashboards.py
+      - name: Build Feishu native internal sales portal
+        run: python3 automation/feishu/sales_native_home.py
+      - name: Save and read back actual Feishu view ordering
+        run: python3 automation/feishu/sort_sales_home.py
+      - name: Audit all 7 saved shortcuts and real destination views
+        if: ${{ env.FEISHU_PORTAL_MODE == 'apply' }}
+        run: python3 automation/feishu/shortcut_links_audit.py
+      - name: Stack Weekly Quote chart above real record table
+        if: ${{ env.FEISHU_PORTAL_MODE == 'apply' && steps.charts.outcome == 'success' }}
+        run: python3 automation/feishu/weekly_quote_dashboard_layout.py
+      - name: Stack native Monthly Revenue list below its chart
+        if: ${{ env.FEISHU_PORTAL_MODE == 'apply' && steps.charts.outcome == 'success' }}
+        run: python3 automation/feishu/monthly_revenue_dashboard_layout.py
+      - name: Fail when the chart check held
+        if: ${{ always() && steps.charts.outcome == 'failure' }}
+        run: |
+          echo "CHART_SHORTCUT_HELD=1 portal_and_shortcuts_refreshed=${{ job.status == 'success' && 'yes' || 'no' }}"
+          exit 1

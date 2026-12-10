@@ -1,0 +1,87 @@
+name: Jiin CRM Sender-Only Feishu Import
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/jiin_crm_filtered_ingest.py'
+      - 'automation/feishu/test_jiin_crm_filtered_ingest.py'
+      - 'automation/feishu/jiin_crm_full_scan.py'
+      - 'automation/feishu/test_jiin_crm_full_scan.py'
+      - 'automation/feishu/test_jiin_crm_batch_recovery.py'
+      - 'automation/feishu/jiin_crm_source_audit.py'
+      - 'automation/feishu/contract_po_tracker.py'
+      - 'automation/feishu/test_contract_po_tracker.py'
+      - 'automation/feishu/test_jiin_crm_source_audit.py'
+      - '.github/workflows/jiin-crm-only-feishu-ingest.yml'
+  push:
+    branches: [main, feat/jiin-crm-only-email-ingest-20261106]
+    paths:
+      - 'automation/feishu/jiin_crm_filtered_ingest.py'
+      - 'automation/feishu/test_jiin_crm_filtered_ingest.py'
+      - 'automation/feishu/jiin_crm_full_scan.py'
+      - 'automation/feishu/test_jiin_crm_full_scan.py'
+      - 'automation/feishu/jiin_crm_source_audit.py'
+      - 'automation/feishu/test_jiin_crm_source_audit.py'
+      - '.github/workflows/jiin-crm-only-feishu-ingest.yml'
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      mode:
+        description: 'probe tests login; apply scans next 300 candidates; backfill scans up to 15,000 with checkpoint'
+        type: choice
+        options: [probe, apply, backfill]
+        default: probe
+        required: true
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: jiin-crm-filtered-feishu
+  cancel-in-progress: false
+jobs:
+  offline_tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Enforce exact sender, no credential leaks and read-only probe
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_jiin_crm_filtered_ingest.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_jiin_crm_full_scan.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_jiin_crm_batch_recovery.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_jiin_crm_source_audit.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_contract_po_tracker.py' -v
+          python3 -m py_compile automation/feishu/jiin_crm_filtered_ingest.py automation/feishu/jiin_crm_full_scan.py
+  import:
+    needs: offline_tests
+    if: ${{ needs.offline_tests.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == '') || ((github.event_name == 'schedule' || inputs.scheduler_tick != '') && vars.JIIN_CRM_READY == 'true')) }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 355
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      JIIN_CRM_IMAP_HOST: ${{ vars.JIIN_CRM_IMAP_HOST || 'imap.exmail.qq.com' }}
+      JIIN_CRM_IMAP_PORT: ${{ vars.JIIN_CRM_IMAP_PORT || '993' }}
+      JIIN_CRM_AUTH_METHOD: ${{ vars.JIIN_CRM_AUTH_METHOD || 'app_password' }}
+      JIIN_CRM_OAUTH_ACCESS_TOKEN: ${{ secrets.JIIN_CRM_OAUTH_ACCESS_TOKEN }}
+      JIIN_CRM_APP_PASSWORD: ${{ secrets.JIIN_CRM_APP_PASSWORD }}
+      JIIN_CRM_MODE: ${{ github.event_name == 'schedule' && 'apply' || inputs.mode }}
+      JIIN_CRM_MAIL_LIMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'backfill' && '15000' || '300' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify configured authorized jiin mailbox without logging password
+        run: python3 automation/feishu/jiin_crm_filtered_ingest.py
+      - name: Independent CRM-only Feishu row integrity audit
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.mode != 'probe' || !cancelled() && github.event_name == 'schedule' }}
+        run: python3 automation/feishu/jiin_crm_source_audit.py

@@ -1,0 +1,43 @@
+name: QQ Full Mailbox UID Coverage
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/qq-full-mailbox-coverage.yml'
+      - 'automation/css_mail/full_mailbox_coverage_audit.py'
+      - 'automation/css_mail/test_full_mailbox_coverage_audit.py'
+      - 'automation/css_mail/qq_preview_diagnostic.py'
+      - 'automation/css_mail/qq_historical_invoice_backfill_2026_safe.py'
+  push:
+    branches: [main]
+    paths:
+      - 'automation/css_mail/full_mailbox_coverage_audit.py'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s automation/css_mail -p test_full_mailbox_coverage_audit.py -v
+  audit:
+    needs: offline
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 15
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install google-auth requests
+      - run: python automation/css_mail/full_mailbox_coverage_audit.py

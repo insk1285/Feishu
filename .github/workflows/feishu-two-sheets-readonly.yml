@@ -1,0 +1,29 @@
+name: Feishu Two Sheets Readonly
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/feishu-two-sheets-readonly.yml"
+      - "automation/feishu/two_sheets_readonly.py"
+  workflow_dispatch:
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: feishu-two-sheets-readonly
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Read two Feishu Sheets safely
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: python3 automation/feishu/two_sheets_readonly.py

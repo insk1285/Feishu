@@ -1,0 +1,103 @@
+name: Feishu Quote First Project Operations
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      apply:
+        description: "Create/update derived Quote-first active & completed project tables"
+        type: boolean
+        default: false
+        required: true
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  push:
+    branches: [main]
+    paths:
+      - "automation/feishu/project_quote_operating_sync.py"
+      - "automation/feishu/test_project_quote_operating_sync.py"
+      - "automation/feishu/project_quote_home_links.py"
+      - "automation/feishu/test_project_quote_home_links.py"
+      - "automation/feishu/project_quote_historic_reference_sync.py"
+      - "automation/feishu/test_project_quote_historic_reference_sync.py"
+      - "automation/feishu/project_quote_qid_money_audit.py"
+      - ".github/workflows/feishu-project-quote-operations.yml"
+  pull_request:
+    paths:
+      - "automation/feishu/project_quote_operating_sync.py"
+      - "automation/feishu/test_project_quote_operating_sync.py"
+      - "automation/feishu/project_quote_home_links.py"
+      - "automation/feishu/test_project_quote_home_links.py"
+      - "automation/feishu/project_quote_historic_reference_sync.py"
+      - "automation/feishu/test_project_quote_historic_reference_sync.py"
+      - "automation/feishu/project_quote_qid_money_audit.py"
+      - ".github/workflows/feishu-project-quote-operations.yml"
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'feishu-project-quote-operations' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Google read-only auth for money tests
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Syntax and offline safety tests
+        run: |
+          python3 -m py_compile automation/feishu/project_quote_operating_sync.py automation/feishu/project_quote_home_links.py automation/feishu/project_quote_historic_reference_sync.py
+          python3 -m unittest discover -s automation/feishu -p 'test_project_quote_operating_sync.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_project_quote_home_links.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_project_quote_historic_reference_sync.py' -v
+  sync:
+    if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.apply == true)
+    needs: validate
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Google Sheets read-only transport
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Synchronize two derived Quote-first Feishu operation tables
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_PROJECT_OPS_APPLY: "1"
+          FEISHU_HISTORIC_QUOTE_APPLY: "1"
+          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+        run: |
+          python3 automation/feishu/project_quote_operating_sync.py --apply
+          python3 automation/feishu/project_quote_historic_reference_sync.py --apply
+          python3 automation/feishu/project_quote_home_links.py
+          echo 'Only derived project tables are written. Historical reference USD is separately dated and cannot be used as current Quote price or Revenue. Source data unchanged.' >> "$GITHUB_STEP_SUMMARY"
+  dry-run:
+    if: github.event_name == 'workflow_dispatch' && inputs.apply != true
+    needs: validate
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Read only source audit
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: python3 automation/feishu/project_quote_operating_sync.py

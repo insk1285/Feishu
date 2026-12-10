@@ -1,0 +1,94 @@
+name: QQ Mail 2026 Historical Backfill
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/qq_mail_ingest.py'
+      - 'automation/feishu/qq_mail_catchup_drain.py'
+      - 'automation/feishu/test_qq_mail_catchup_drain.py'
+      - 'automation/feishu/qq_mail_audit.py'
+      - 'automation/feishu/test_qq_mail_audit.py'
+      - '.github/workflows/qq-mail-2026-backfill.yml'
+  push:
+    branches: [main, feat/qq-backfill-2026-3000-per-run]
+    paths:
+      - 'automation/feishu/qq_mail_ingest.py'
+      - 'automation/feishu/mail_classification_2026.py'
+      - 'automation/feishu/test_qq_mail_2026_backfill.py'
+      - 'automation/feishu/qq_mail_catchup_drain.py'
+      - 'automation/feishu/test_qq_mail_catchup_drain.py'
+      - '.github/workflows/qq-mail-2026-backfill.yml'
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      rounds:
+        description: 'Sequential 3,000-mail backfill batches, max 6; stop if no new records'
+        type: choice
+        required: true
+        options: ['1', '2', '3', '4', '5', '6']
+        default: '6'
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('qq-feishu-mail-tests-{0}', github.event.pull_request.number) || 'qq-feishu-mail-ingest' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 2026 historical mail ingestion tests
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_qq_mail_ingest.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_qq_mail_2026_backfill.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_mail_classification_2026.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_qq_mail_catchup_drain.py' -v
+  collect_2026:
+    needs: tests
+    if: ${{ needs.tests.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 355
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+      FEISHU_MAIL_MODE: backfill2026
+      FEISHU_MAIL_BACKFILL_TOTAL: '3000'
+      QQ_CATCHUP_MAX_ROUNDS: ${{ github.event_name == 'workflow_dispatch' && inputs.rounds || '6' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Sequential bounded QQ 2026 backlog drain (max 6 x 3000)
+        run: python3 automation/feishu/qq_mail_catchup_drain.py
+  mail_audit:
+    needs: [tests, collect_2026]
+    if: ${{ needs.tests.result == 'success' && needs.collect_2026.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    # Historical import can take hours, while immutable ledger verification
+    # deserves its own timeout and result. Import SUCCESS is never audit PASS.
+    timeout-minutes: 30
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Privacy-safe independent Feishu record audit (read only)
+        run: python3 automation/feishu/qq_mail_audit.py

@@ -1,0 +1,53 @@
+name: Feishu Project Owner Evidence View
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/project_owner_review_view.py'
+      - 'automation/feishu/test_project_owner_review_view.py'
+      - 'automation/feishu/project_view_coverage_readonly.py'
+      - '.github/workflows/feishu-project-owner-evidence-view.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Inspect or apply exact owner-evidence grid metadata only'
+        type: choice
+        options: [plan, apply]
+        default: plan
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('project-owner-view-pr-{0}', github.event.pull_request.number) || 'feishu-project-owner-evidence-view' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify exact view ownership and active triage
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_project_owner_review_view.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_project_view_coverage_readonly.py' -v
+  metadata:
+    needs: tests
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 8
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      PROJECT_OWNER_VIEW_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Inspect or apply the single exact evidence review grid
+        run: python3 automation/feishu/project_owner_review_view.py

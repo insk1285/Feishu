@@ -145,7 +145,7 @@ def main():
     now=dt.datetime.now(ZoneInfo("Asia/Seoul"))
     if not os.getenv("CKD_DRIVE_SA_JSON") or not os.getenv("GITHUB_RUN_ID","").isdigit():
         raise RuntimeError("GITHUB_EVIDENCE_AUTH_MISSING")
-    if os.getenv("GITHUB_REPOSITORY")!="kimtk94/Codex":raise RuntimeError("REPO_SCOPE_INVALID")
+    if os.getenv("GITHUB_REPOSITORY")!="insk1285/Feishu":raise RuntimeError("REPO_SCOPE_INVALID")
     auth=request("POST","/open-apis/auth/v3/tenant_access_token/internal",
         body={"app_id":require("FEISHU_APP_ID"),"app_secret":require("FEISHU_APP_SECRET")})
     if auth.get("code")!=0 or not auth.get("tenant_access_token"):
@@ -205,7 +205,7 @@ def main():
         google("POST",prefix+":batchUpdate",json={"requests":[{"addSheet":{
             "properties":{"title":TAB,"gridProperties":{"rowCount":5000,
                 "columnCount":len(HEAD),"frozenRowCount":1}}}}]})
-    link="https://github.com/kimtk94/Codex/actions/runs/"+os.environ["GITHUB_RUN_ID"]
+    link="https://github.com/insk1285/Feishu/actions/runs/"+os.environ["GITHUB_RUN_ID"]
     cells=[HEAD]+[r[:-1]+[link] for r in output]
     location=prefix+"/values/"+urllib.parse.quote("'"+TAB+"'!A1:K"+str(len(cells)),safe="")
     existing=google("GET",location).get("values",[])

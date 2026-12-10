@@ -1,0 +1,89 @@
+name: Feishu Quote Report Email Source Sync
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      mode:
+        description: Validate source only or sync source to Feishu
+        required: true
+        type: choice
+        options: [audit, sync]
+        default: audit
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  push:
+    branches: [main]
+    paths:
+      - 'automation/feishu/sfdc_quote_report_bridge.py'
+      - 'automation/feishu/sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_report_bridge.py'
+      - '.github/workflows/feishu-quote-report-email-sync.yml'
+  pull_request:
+    paths:
+      - 'automation/feishu/sfdc_quote_report_bridge.py'
+      - 'automation/feishu/sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_reference_preindex.py'
+      - 'automation/feishu/test_sfdc_quote_report_bridge.py'
+      - '.github/workflows/feishu-quote-report-email-sync.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'sales-weekly-writer' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  offline:
+    name: Quote Report schema and safe-record regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate quotation parsing and Feishu readback gates
+        run: |
+          python3 -m py_compile automation/feishu/sfdc_quote_report_bridge.py
+          python3 -m unittest discover -s automation/feishu -p test_sfdc_quote_report_bridge.py -v
+          python3 -m unittest discover -s automation/feishu -p test_sfdc_quote_reference_preindex.py -v
+  live:
+    needs: offline
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: TaehoonServer
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install authenticated Google Sheet transport
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Audit entire mail-origin Quote Report before Feishu writes
+        run: python3 automation/feishu/sfdc_quote_report_bridge.py audit
+      - name: Sync latest source rows to existing user-owned Feishu tables
+        if: github.event_name != 'workflow_dispatch' || inputs.mode == 'sync'
+        run: python3 automation/feishu/sfdc_quote_report_bridge.py sync
+      - name: Preclassify Quote references and shared Product plus Gb project types
+        if: github.event_name != 'workflow_dispatch' || inputs.mode == 'sync'
+        run: python3 automation/feishu/sfdc_quote_reference_preindex.py sync
+      - name: Report source and sink freshness separately
+        if: always()
+        run: |
+          echo 'SOURCE=SFDC_EMAIL_QUOTATION_RAW;SINK=FEISHU_QUOTE_REPORT_LINES' >> "$GITHUB_STEP_SUMMARY"
+          echo 'PRICE_CURRENCY=USD_CONVERTED_ONLY;KRW_SOURCE_RATE_UNVERIFIED' >> "$GITHUB_STEP_SUMMARY"
+          echo 'UNMAPPED_QUOTE_ID=HOLD;DETAIL_REPORT_EXPORT_TIME_UNVERIFIED;RECEIPT_SEPARATE' >> "$GITHUB_STEP_SUMMARY"
+          echo 'CRM_WRITES=0;VERCEL_DEPLOYMENT=0' >> "$GITHUB_STEP_SUMMARY"

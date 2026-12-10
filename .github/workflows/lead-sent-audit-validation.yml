@@ -1,0 +1,81 @@
+name: Lead Sent Audit Validation
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      apply_audit:
+        description: 'Apply confirmed sent evidence only (never NBA decisions)'
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+    paths:
+      - 'automation/css/lead_sent_audit_refresh.py'
+      - 'automation/css/test_lead_sent_audit_safety.py'
+      - '.github/workflows/lead-sent-audit-validation.yml'
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  push:
+    branches: [main]
+    paths:
+      - 'automation/css/lead_sent_audit_refresh.py'
+      - 'automation/css/test_lead_sent_audit_safety.py'
+      - '.github/workflows/lead-sent-audit-validation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lead-sent-audit-validation
+  cancel-in-progress: false
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check script syntax
+        run: python -m py_compile automation/css/lead_sent_audit_refresh.py
+      - name: Test Lead audit safety guards without credentials
+        run: python -m unittest discover -s automation/css -p 'test_lead_sent_audit_safety.py' -v
+  dry-run:
+    if: github.event_name != 'pull_request'
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      SFDC_SHEET_ID: 1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI
+      CSS_SHEET_ID: 1753nq7_zX-6ae7srmJryHrFECEG5L9Mjf7JvjrbFxVY
+      DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.apply_audit == true)) && 'false' || 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install google-api-python-client google-auth
+      - name: Check script syntax
+        run: python -m py_compile automation/css/lead_sent_audit_refresh.py
+      - name: Test Lead audit safety guards
+        run: python -m unittest discover -s automation/css -p 'test_lead_sent_audit_safety.py' -v
+      - name: Verify Google Sheets access
+        run: python automation/css/sfdc_sheets_preflight.py
+      - name: Audit outgoing Lead mail evidence (scheduled apply, manual dry-run by default)
+        run: python automation/css/lead_sent_audit_refresh.py
+      - name: Publish result
+        if: always()
+        shell: bash
+        env:
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          {
+            echo '## Lead Sent Audit Validation'
+            echo "- Result: ${JOB_RESULT}"
+            echo "- Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo '- Only confirmed sent evidence may update Lead audit columns; NBA decisions and exclusions are never written.'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -132,7 +132,7 @@ def context(name, event, pr=None):
             "event_name": event,
             "run_id": 1,
             "sha": "old-test-commit",
-            "repository": "kimtk94/Codex",
+            "repository": "insk1285/Feishu",
             "event": {
                 "pull_request": {"number": pr} if pr is not None else None,
                 "workflow_run": {"conclusion": "success", "head_branch": "main"},

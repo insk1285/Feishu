@@ -59,7 +59,7 @@ def preflight(snapshots,manifest):
 def main():
     from latest_source_sync import collect,publish
     from project_status_sync import google,api
-    if os.getenv("GITHUB_REPOSITORY")!="kimtk94/Codex" or not os.getenv("GITHUB_RUN_ID","").isdigit():
+    if os.getenv("GITHUB_REPOSITORY")!="insk1285/Feishu" or not os.getenv("GITHUB_RUN_ID","").isdigit():
         raise RuntimeError("UNTRUSTED_GITHUB_ACTION_CONTEXT")
     session=google()
     prefix="/values/"+urllib.parse.quote("'Feishu Source Manifest'!A1:G10",safe="")

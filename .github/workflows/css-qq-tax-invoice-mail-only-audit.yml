@@ -1,0 +1,99 @@
+name: CSS QQ Tax Invoice Mail Only Coverage Audit
+
+on:
+  workflow_call:
+    # Integrity HOLD Board runs this audit twice a day; HOLD (exit 2) is
+    # recorded there instead of failing this run. ERROR still fails.
+    inputs:
+      board:
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'automation/css_mail/mail_only_invoice_coverage_audit.py'
+      - 'automation/css_mail/test_mail_only_invoice_coverage_audit.py'
+      - 'automation/feishu/monthly_revenue_actual_sync.py'
+      - 'automation/feishu/test_monthly_revenue_actual_sync.py'
+      - '.github/workflows/css-qq-tax-invoice-mail-only-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'automation/css_mail/mail_only_invoice_coverage_audit.py'
+      - 'automation/css_mail/test_mail_only_invoice_coverage_audit.py'
+      - '.github/workflows/css-qq-tax-invoice-mail-only-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: css-mail-only-invoice-coverage
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Google API read-only dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Validate original-only mail, invoice amount and no-manual guards
+        run: |
+          python3 -m py_compile automation/css_mail/mail_only_invoice_coverage_audit.py automation/feishu/monthly_revenue_actual_sync.py
+          python3 -m unittest discover -s automation/css_mail -p 'test_mail_only_invoice_coverage_audit.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_monthly_revenue_actual_sync.py' -v
+
+  verify-original-email:
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 15
+    env:
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+      CKD_DRIVE_SA_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      BACKFILL_YEAR: '2026'
+      INVOICE_AUDIT_SUMMARY_PATH: qq-css-invoice-audit-summary.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Verify actual original CSS Tax Invoice email, UID and filename (read-only)
+        run: python3 automation/ops/hold_gate.py mail_only_invoice -- python3 automation/css_mail/mail_only_invoice_coverage_audit.py
+        env:
+          HOLD_BOARD: ${{ inputs.board == true && 'true' || 'false' }}
+      - name: Publish redacted operational counters to run summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path(os.environ["INVOICE_AUDIT_SUMMARY_PATH"])
+          data=json.loads(p.read_text()) if p.exists() else {"status":"SOURCE_UNAVAILABLE"}
+          allow={"status","qq_only","qq_only_excluded","qq_only_verified",
+                 "qq_only_review","extract_overlap","extract_eligible",
+                 "extract_metadata_hold","extract_verified","extract_review"}
+          f=Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with f.open("a",encoding="utf-8") as stream:
+              stream.write("### QQ / CSS Invoice original-only audit (no business writes)\n")
+              for k in sorted(allow):
+                  if k in data:
+                      stream.write(f"- {k}: {data[k]}\n")
+          PY
+      - name: Retain aggregate-only audit result for 7 days
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qq-css-invoice-aggregate-audit
+          path: qq-css-invoice-audit-summary.json
+          if-no-files-found: warn
+          retention-days: 7

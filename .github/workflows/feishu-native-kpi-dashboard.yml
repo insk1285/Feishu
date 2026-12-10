@@ -1,0 +1,72 @@
+name: Feishu Native KPI Dashboard
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/*kpi*.py'
+      - 'automation/feishu/qq_mail_ingest.py'
+      - 'automation/feishu/test_feishu_api_read_retry.py'
+      - 'automation/feishu/test_native_kpi_workflow_refresh.py'
+      - '.github/workflows/feishu-native-kpi-dashboard.yml'
+  push:
+    branches: [main, feat/feishu-native-kpi-dashboard-20261106]
+    paths:
+      - 'automation/feishu/*kpi*.py'
+      - 'automation/feishu/qq_mail_ingest.py'
+      - 'automation/feishu/test_feishu_api_read_retry.py'
+      - '.github/workflows/feishu-native-kpi-dashboard.yml'
+  workflow_run:
+    workflows: ['Feishu Canonical Monthly Revenue Actual']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      mode:
+        type: choice
+        options: [plan, apply]
+        default: plan
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'feishu-native-kpi-dashboard' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: KPI evidence tests
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_feishu_api_read_retry.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_qq_mail_ingest.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_sales_kpi_dashboard.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_native_kpi_workflow_refresh.py' -v
+          python3 -m py_compile automation/feishu/sales_kpi_dashboard.py
+  dashboard:
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && needs.test.result == 'success' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 35
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      FEISHU_DASHBOARD_MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && 'apply' || (github.event_name == 'workflow_dispatch' && inputs.mode || 'plan') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Refresh native Feishu KPI cards
+        run: python3 automation/feishu/sales_kpi_dashboard.py
+

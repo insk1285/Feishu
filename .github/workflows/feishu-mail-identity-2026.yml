@@ -1,0 +1,73 @@
+name: Feishu QQ Mail Identity 2026
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/mail_identity_2026.py'
+      - 'automation/feishu/mail_classification_2026.py'
+      - 'automation/feishu/test_mail_identity_2026.py'
+      - '.github/workflows/feishu-mail-identity-2026.yml'
+  push:
+    branches: [main, feat/qq-2026-mail-learn-all-20261106]
+    paths:
+      - 'automation/feishu/mail_identity_2026.py'
+      - 'automation/feishu/mail_classification_2026.py'
+      - 'automation/feishu/test_mail_identity_2026.py'
+      - '.github/workflows/feishu-mail-identity-2026.yml'
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      mode:
+        description: 'plan read only, apply create/update relationship index'
+        type: choice
+        options: [plan, apply]
+        default: plan
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'qq-feishu-identity' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only Sheets reference client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Test relationship safety
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_mail_identity_2026.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_mail_classification_2026.py' -v
+      - name: Check Python syntax
+        run: python3 -m py_compile automation/feishu/mail_identity_2026.py
+  identity:
+    needs: test
+    if: ${{ needs.test.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 75
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      # Main's schedule applies the guarded diff. Pushes always calculate a plan.
+      FEISHU_IDENTITY_MODE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' && 'apply' || github.event_name == 'workflow_dispatch' && inputs.mode) || 'plan' }}
+      FEISHU_IDENTITY_BATCH_LIMIT: '12000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only reference client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Link 2026 Feishu QQ mail to Account Contact Project
+        run: python3 automation/feishu/mail_identity_2026.py

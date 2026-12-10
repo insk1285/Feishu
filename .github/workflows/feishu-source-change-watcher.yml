@@ -1,0 +1,81 @@
+name: Feishu Source Change Watcher
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+# Every 10 minutes, compare fingerprints of the Unified chain's sources
+# (Feishu source spreadsheet, Online-Project table, CSS revenue Sheet).
+# When one changed, dispatch the existing Unified writer with apply=true.
+# Unified keeps its own 3-hour schedule as a safety net.
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/source_change_watcher.py'
+      - 'automation/feishu/test_source_change_watcher.py'
+      - '.github/workflows/feishu-source-change-watcher.yml'
+  workflow_dispatch:
+    inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
+      dispatch:
+        description: 'Dispatch Unified if a change is found (default report only)'
+        type: boolean
+        default: false
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('feishu-source-watcher-pr-{0}', github.event.pull_request.number) || 'feishu-source-change-watcher' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m unittest discover -s automation/feishu -p 'test_source_change_watcher.py' -v
+
+  watch:
+    needs: tests
+    if: ${{ needs.tests.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: write
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ secrets.FEISHU_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      WATCHER_STATE_PATH: watcher-state/fingerprint.json
+      WATCHER_AUTO_DISPATCH: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dispatch == true)) && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Restore last consumed fingerprint (hashes only)
+        uses: actions/cache/restore@v4
+        with:
+          path: watcher-state
+          key: feishu-source-fp-${{ github.run_id }}
+          restore-keys: feishu-source-fp-
+      - name: Compare source fingerprints and dispatch Unified if changed
+        id: watch
+        run: python3 automation/feishu/source_change_watcher.py
+      - name: Save consumed fingerprint
+        if: ${{ steps.watch.outputs.save == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: watcher-state
+          key: feishu-source-fp-${{ github.run_id }}

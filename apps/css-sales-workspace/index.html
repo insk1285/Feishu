@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Novogene · Sales Command Center</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;color:#263549;background:#f5f7fb;font-size:14px}*{box-sizing:border-box}
+body{margin:0}button,input,select{font:inherit}button{cursor:pointer}aside{width:254px;position:fixed;left:0;top:0;bottom:0;background:#111f35;color:#e8f0fa;padding:24px 15px;display:flex;flex-direction:column;z-index:2;overflow:auto}
+.brand{font-size:20px;font-weight:800;line-height:1.2;padding:5px 10px 24px}.brand small{display:block;font-size:10px;letter-spacing:2px;color:#8ba6c5;margin-top:7px}
+nav{display:grid;gap:5px}nav button{text-align:left;width:100%;background:transparent;color:#b9c9de;border:0;border-radius:10px;padding:12px 13px;font-weight:600}
+nav button:hover,nav button.active{background:#294765;color:#fff}nav .group{color:#7890ac;font-weight:700;font-size:11px;margin:20px 10px 5px;letter-spacing:1px}
+.sidefoot{margin-top:auto;border-top:1px solid #324359;padding:18px 9px;color:#9daec3;font-size:12px}
+main{margin-left:254px;padding:26px clamp(18px,3vw,46px);max-width:1700px}
+.top{display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap;margin-bottom:23px}.top h1{margin:0;font-size:26px}.subtitle{color:#71819a;margin-top:7px}
+.controls{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.controls input,.controls select,.filter input,.filter select{border:1px solid #d6e0ed;padding:10px 12px;border-radius:10px;background:#fff;min-width:150px}.controls input{width:190px}.primary{background:#225b93;color:white;border:0;padding:11px 15px;border-radius:10px;font-weight:700}.primary:disabled{opacity:.55}
+.status{font-size:12px;background:#eef3f8;padding:8px 11px;border-radius:9px;color:#58718c}.view{display:none}.view.active{display:block}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0 23px}.kpi,.panel{background:#fff;border:1px solid #e1e7f0;border-radius:15px;padding:20px}.kpi .label{font-size:12px;color:#72839a}.kpi strong{display:block;font-size:25px;margin-top:8px;letter-spacing:-.5px}.kpi small{color:#72839a}
+.panel{margin-top:17px}.panel h2{font-size:17px;margin:0 0 16px}.filter{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.tablewrap{overflow:auto;max-height:65vh}table{border-collapse:collapse;width:100%;min-width:750px;font-size:13px}th{position:sticky;top:0;background:#f3f6fa;text-align:left;font-size:12px;color:#536985}th,td{padding:12px;border-bottom:1px solid #e9edf3;vertical-align:top}tbody tr:hover{background:#f7faff}.rowbutton{border:0;color:#245b99;background:none;text-align:left;font-weight:700;padding:0}.tag{padding:5px 8px;background:#eef3f8;border-radius:7px;font-size:11px;display:inline-block;white-space:nowrap}
+.quote-full-name{min-width:320px;max-width:480px;overflow-wrap:anywhere;white-space:pre-wrap;font-weight:600;line-height:1.5}.source-hint{color:#6f8196;font-size:11px;display:block;margin-top:5px;font-weight:400}
+.progress-cell{min-width:180px}.progress-value{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}.progress-track{height:9px;border-radius:10px;background:#e6edf5;overflow:hidden;margin:7px 0}.progress-fill{height:100%;background:#2d76a9;border-radius:10px;min-width:0}.progress-missing{color:#8b9aae}
+.project-evidence{font-size:12px;min-width:150px;line-height:1.9}.project-evidence span{display:block}
+
+.notice{border-left:3px solid #e3ac53;padding:13px 15px;background:#fffaf0;color:#745c35;margin:16px 0}
+.operator-hint{color:#64758f;font-size:12px;line-height:1.65}
+.run-link{color:#245b99;font-weight:700;text-decoration:underline}
+.track-issue{margin:8px 0;padding:7px 10px;border-left:3px solid #e3ac53;background:#fffaf0;overflow-wrap:anywhere}
+.status-good{color:#18794e;font-weight:700}.status-review{color:#9a5a16;font-weight:700}.status-failed{color:#b83333;font-weight:700}
+.pipeline{display:flex;gap:8px;flex-wrap:wrap}
+.pipeline span{padding:10px 12px;background:#eef3f8;border-radius:9px;font-size:12px;font-weight:700}
+.pipeline .sep{background:transparent;color:#607895;padding:10px 1px}.empty{padding:25px;color:#8191a5}.split{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+dialog{width:min(850px,94vw);border:0;border-radius:18px;padding:24px;box-shadow:0 18px 70px #14213555}dialog::backdrop{background:#07142688}.dialogtop{display:flex;align-items:center;justify-content:space-between}.bodytext{white-space:pre-wrap;overflow:auto;max-height:60vh;background:#f6f8fc;border-radius:12px;padding:18px;line-height:1.65;overflow-wrap:anywhere}.close{border:0;background:#e8eff7;padding:9px 13px;border-radius:9px}
+@media(max-width:950px){aside{width:76px;padding:18px 8px}.brand{font-size:12px;padding:5px}.brand small,.sidefoot,nav .group{display:none}nav button{font-size:12px;padding:12px 5px;text-align:center}main{margin-left:76px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr}}
+@media(max-width:580px){aside{position:sticky;top:0;width:100%;height:auto;display:block;padding:9px;overflow:auto}.brand{display:none}nav{display:flex;overflow:auto}nav button{flex:0 0 auto;width:auto;padding:9px 11px}main{margin:0;padding:15px}.kpis{gap:8px}.kpi,.panel{padding:13px}.kpi strong{font-size:20px}}
+</style></head><body>
+<aside><div class="brand">NOVOGENE<small>SALES COMMAND CENTER</small></div>
+<nav id="nav">
+<div class="group">WORKSPACE</div>
+<button class="active" data-view="overview">▦ 전체 대시보드</button>
+<button data-view="projects">◫ 프로젝트 진행</button>
+<button data-view="contractReview">⊞ 미발행 계약번호 검증</button>
+<button data-view="revenue">▥ 매출 · Invoice</button>
+<button data-view="statements">▤ Statement · 결제</button>
+<div class="group">SALES & SERVICE</div>
+<button data-view="mail">✉ 미응답 메일</button>
+<a href="/mail-queue.html" style="display:block;color:#bfdfff;text-decoration:underline;padding:9px 13px;font-size:12px">↳ UID별 처리 · 페이지 이동</a>
+<button data-view="leads">♙ Lead 관리</button>
+<button data-view="sales">◇ Opportunity · Quote</button>
+<div class="group">SYSTEM</div>
+<button data-view="health">⚙ 자동화 컨트롤 타워</button>
+</nav><div class="sidefoot">Owner-scoped · Read-only<br>자동 갱신 데이터 / 권한 유지</div></aside>
+<main><div class="top"><div><h1 id="heading">전체 대시보드</h1><div class="subtitle" id="timestamp">원본 자동화 상태를 확인하세요.</div></div>
+<div class="controls"><label class="operator-hint" for="dashboardMonth">매출 기준월 <select id="dashboardMonth" aria-label="매출 대표 기준월" title="매출과 Forecast 기준월" disabled></select></label><button class="primary" id="login" type="button" hidden>Vercel 계정으로 로그인</button><button class="primary" id="load">새로고침</button><input id="token" type="password" autocomplete="off" aria-label="기존 토큰" hidden><span class="status" id="state">미연결</span></div></div>
+<div class="notice" id="authNotice">인증 상태를 확인하는 중입니다. 인증에 실패한 경우에만 연결 안내가 표시됩니다.</div>
+<section id="overview" class="view active"><div class="kpis" id="overviewKpi"></div>
+<div class="split"><div class="panel"><h2>프로젝트 진행 현황</h2><div id="overviewStages" class="empty">연결 후 표시됩니다.</div></div><div class="panel"><h2>우선 처리할 업무</h2><div id="overviewActions" class="empty">연결 후 표시됩니다.</div></div></div>
+<div class="panel"><h2>최근 월별 매출 흐름</h2><div class="tablewrap"><table><thead><tr><th>월</th><th>매출 VAT 제외 KRW</th><th>발행 VAT 포함 KRW</th><th>Pending KRW</th><th>검증 청구액 KRW</th><th>Forecast (미확정)</th></tr></thead><tbody id="overviewRevenue"></tbody></table></div></div></section>
+<section id="projects" class="view"><div class="panel"><h2>프로젝트별 진행률 및 후속 조치</h2>
+<p class="operator-hint" id="projectCoverage">프로젝트 단계·Quote 연결 증거를 확인 중입니다.</p>
+<div class="notice">진행률은 실제 확인된 CSS/Feishu 프로젝트 단계 기준입니다. 청구·Prepayment Invoice 발행만으로 100% 완료 처리하지 않습니다. Quote 이름은 SFDC 원본과 정확히 일치하는 경우에만 확정으로 표시합니다.</div>
+<div class="filter"><input id="projectQuery" placeholder="Quote Full Name · 기관 · 고객 · 서비스 · AMEA · X번호"><select id="projectStatus"><option value="">전체 단계</option><option value="PROJECT FORECAST">진행 / Forecast</option><option value="STATEMENT">Statement</option><option value="ISSUED">Invoice 발행</option><option value="BLOCKED">보류</option></select></div>
+<div class="tablewrap"><table><thead><tr><th>Quote Full Name (전체)</th><th>프로젝트 ID / 기관·고객·서비스</th><th>진행률</th><th>현재 단계</th><th>Prepayment · SIF · PO</th><th>예상 월 · 청구</th><th>다음 조치</th></tr></thead><tbody id="projectRows"></tbody></table></div></div></section>
+<section id="contractReview" class="view"><div class="panel">
+<h2>미발행 프로젝트 AMEA / 계약번호 후보 검증</h2>
+<div class="notice">H·X·Stage는 AMEA 원본 연결 후보이며 계약 귀속 확정이 아닙니다. 기존 Watch X번호는 독립 행 FILTER 오연결로 확인되었으므로 거래번호나 Revenue 매칭에 사용하지 마세요. Tax Invoice 발행·수금 여부와도 무관합니다.</div>
+<p id="contractReviewSummary" class="operator-hint">계약번호 교차검증 원본 조회 중입니다.</p>
+<div class="filter"><input id="contractQuery" placeholder="AMEA · 기관 · X번호 검색"><select id="contractState"><option value="">전체 후보 상태</option><option value="candidate">원본 후보</option><option value="missing">미확인 · 격리</option><option value="stale">결제 원본 오래됨</option></select></div>
+<div class="tablewrap"><table><thead><tr><th>기관 · 프로젝트 / AMEA</th><th>기존 Watch X (사용 금지)</th><th>H 후보</th><th>X 후보 (확정 아님)</th><th>근거 · 판정</th><th>결제 원본일</th></tr></thead><tbody id="contractReviewRows"></tbody></table></div>
+</div></section>
+<section id="revenue" class="view"><div class="kpis" id="revenueKpi"></div><div class="panel"><h2>Actual / Pending / Forecast — 월별 내역</h2><div class="tablewrap"><table><thead><tr><th>월</th><th>Revenue VAT 제외 KRW</th><th>Invoice VAT 포함 KRW</th><th>Pending KRW</th><th>검증 청구액 KRW</th><th>검증 청구액 kUSD</th><th>Forecast KRW (미확정)</th><th>Forecast kUSD</th><th>Invoice 건수</th><th>Pending 건수</th></tr></thead><tbody id="revenueRows"></tbody></table></div></div></section>
+<section id="statements" class="view"><div class="panel"><h2>Statement · TAX INVOICE 추적</h2><div class="notice">J번호 + X 하위 프로젝트로 식별합니다. Statement 검증 금액과 실제 Tax Invoice 발행액은 별도 표시합니다. Payment는 입금 증거가 없으면 완료로 표시하지 않습니다.</div><div class="filter"><input id="statementQuery" placeholder="Statement ID · 기관 · 연구자 · AMEA 검색"><select id="statementState"><option value="">전체 상태</option><option value="PENDING">미발행 Pending</option><option value="INVOICED">Tax Invoice 발행</option><option value="REVIEW">검토 필요</option></select></div><p id="statementSummary" class="subtitle"></p><div class="tablewrap"><table><thead><tr><th>Statement ID · 날짜</th><th>기관 · 연구자 · 서비스</th><th>원본 Statement</th><th>Tax Invoice 발행액</th><th>상태 · 발행번호</th></tr></thead><tbody id="statementRows"></tbody></table></div></div></section>
+<section id="mail" class="view"><div class="panel"><h2>미응답 메일함</h2><p id="mailBackfillStatus" class="subtitle">메일 본문 백필 검증 정보 확인 중</p><div class="filter"><input id="mailQuery" placeholder="발신자 · 제목 · 프로젝트 검색"><select id="mailSort"><option value="days">경과일 높은 순</option><option value="recent">최근 메일 순</option></select></div><div class="tablewrap"><table><thead><tr><th>우선순위</th><th>경과</th><th>발신자 · 제목</th><th>수신</th><th>프로젝트</th><th>본문</th></tr></thead><tbody id="mailRows"></tbody></table></div></div></section>
+<section id="leads" class="view"><div class="panel"><h2>Lead 업무 대기열</h2><div class="filter"><input id="leadQuery" placeholder="기관 · 고객 · 담당 이메일"></div><div class="tablewrap"><table><thead><tr><th>우선순위</th><th>기관 · 고객</th><th>상태</th><th>예정일</th><th>설명</th></tr></thead><tbody id="leadRows"></tbody></table></div></div></section>
+<section id="sales" class="view"><div class="panel"><h2>Opportunity · Quote</h2><div class="notice">현재 승인된 SFDC 데이터 연동 범위를 벗어나는 레코드 생성·수정은 수행하지 않습니다. 통합 웹에서 기존 영업 데이터 조회 기능을 확대 중입니다.</div><div id="salesSummary"></div></div></section>
+<section id="health" class="view">
+<div class="notice">운영 중앙화 화면입니다. GitHub의 테스트 성공은 실제 입금·SFDC 저장·고객 메일 발송 또는 공식 검수 완료를 뜻하지 않습니다. 이 화면에서 고객 데이터 변경이나 자동 발송은 수행하지 않습니다.</div>
+<div class="kpis" id="automationKpi"></div>
+<div class="panel"><h2>자동화 작업 흐름</h2><div class="pipeline" aria-label="업무 데이터 처리 순서"><span>QQ 원본 수집</span><span class="sep">→</span><span>SFDC 3-Report</span><span class="sep">→</span><span>Lead 발송 감사</span><span class="sep">→</span><span>NBA</span><span class="sep">→</span><span>매출·Feishu 검증</span><span class="sep">→</span><span>웹 통합 조회</span></div><p class="operator-hint">동기화는 GitHub Actions에서 실행하고, Google Sheets의 마스터 진행표와 검증 결과를 웹에 읽기 전용으로 표시합니다. 실제 발송/저장 작업에는 별도 승인 절차가 필요합니다.</p></div>
+<div class="split">
+<div class="panel"><h2>병렬 검증 작업 · 최신 실행</h2><p class="operator-hint">성공은 해당 범위 테스트 통과이며 실제 CRM·웹 E2E 승인과 구분됩니다.</p><div class="tablewrap"><table><thead><tr><th>작업</th><th>결과</th><th>마지막 검증</th><th>실행</th></tr></thead><tbody id="trackRows"></tbody></table></div></div>
+<div class="panel"><h2>중앙화 점검 · 해결 필요</h2><div id="automationIssues" class="operator-hint">데이터를 확인하는 중입니다.</div></div>
+</div>
+<div class="panel"><h2>운영 배포 승인 · 원본 증거</h2><p class="operator-hint">중앙 CSS Operational Acceptance의 PASS/WARN/BLOCK을 읽기 전용으로 표시합니다. CI 통과와 운영 배포 승인은 별개입니다.</p><p class="operator-hint" id="releaseGateStatus" aria-live="polite">운영 승인 원본 검증 중</p><div class="tablewrap"><table><thead><tr><th>검증 항목</th><th>상태</th><th>관측 증거</th><th>필요한 조치</th></tr></thead><tbody id="releaseGateRows"></tbody></table></div></div>
+<div class="panel"><h2>인증된 웹 운영 점검</h2><p class="operator-hint">Vercel OAuth 로그인 후 실제 Revenue·메일 본문 접근을 읽기 전용으로 확인합니다. 고객 데이터는 결과에 표시하지 않습니다.</p><button class="primary" id="ownerSmoke" type="button" disabled>로그인 후 운영 점검</button><p class="operator-hint" id="ownerSmokeStatus" aria-live="polite">Vercel 로그인 후 점검할 수 있습니다.</p></div>
+<div class="panel"><h2>GitHub Actions · 자동 실행 상태</h2><p class="operator-hint">수집한 모든 실행은 원본 GitHub의 main 브랜치 기준입니다. 실패 또는 지연은 검토 대상으로 표시하며, 정상 실행도 실제 결제·메일 발송·SFDC 저장을 의미하지 않습니다.</p><div class="tablewrap"><table><thead><tr><th>자동화</th><th>상태</th><th>마지막 실행 (UTC)</th><th>비고</th><th>원본</th></tr></thead><tbody id="workflowRows"></tbody></table></div></div>
+<div class="panel"><h2>마스터 진행표 · 영역별</h2><div class="tablewrap"><table><thead><tr><th>분야</th><th>완료 표시</th><th>부분 구현</th><th>미완료</th></tr></thead><tbody id="areaRows"></tbody></table></div></div>
+<div class="panel"><h2>실제 원본의 Automation Health</h2><div class="tablewrap"><table><thead><tr><th>자동화</th><th>상태</th><th>마지막 확인</th><th>상세</th></tr></thead><tbody id="healthRows"></tbody></table></div></div>
+</section>
+</main>
+<dialog id="mailDialog"><div class="dialogtop"><h2 id="dialogSubject">메일 본문</h2><button class="close" id="closeDialog">닫기</button></div><p id="dialogMeta" class="subtitle"></p><div class="bodytext" id="dialogBody"></div></dialog>
+<script>
+(()=>{'use strict';const $=id=>document.getElementById(id);let data=null,auth=null;
+const money=n=>'₩'+Math.round(+n||0).toLocaleString('ko-KR');const fmt=n=>(+n||0).toLocaleString('ko-KR');const kusd=n=>(+n||0).toLocaleString('ko-KR',{minimumFractionDigits:3,maximumFractionDigits:3})+' kUSD';
+function elt(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e}
+function put(id,rows){const box=$(id);box.replaceChildren();if(!rows.length){box.appendChild(elt('tr',''));const td=elt('td','표시할 데이터가 없습니다.');td.colSpan=8;box.lastChild.appendChild(td);return}for(const row of rows){const tr=elt('tr');for(const value of row){let td=elt('td');if(value&&value.nodeType)td.appendChild(value);else td.textContent=String(value??'');tr.appendChild(td)}box.appendChild(tr)}}
+function kpis(id,items){const box=$(id);box.replaceChildren();for(const [label,value,sub] of items){let e=elt('div',undefined,'kpi');e.append(elt('div',label,'label'),elt('strong',value),elt('small',sub||''));box.appendChild(e)}}
+function drawAutomation(){
+ const a=data?.automation||{},p=a.progress||{},tracks=a.tracks||{};
+ const total=p.available?p.total:0,active=p.available?p.done+p.partial:0;
+ kpis('automationKpi',[
+   ['작업 등록',p.available?fmt(total):'미확인','마스터 진행표 · 총 50개 기준'],
+   ['완료 표시',p.available?fmt(p.done):'미확인','검수 완료와 다름'],
+   ['개발 착수',p.available?fmt(active):'미확인','완료 + 부분 구현'],
+   ['공식 검수',p.available?fmt(p.accepted):'미확인','증거 기반 별도 승인']
+ ]);
+ const statusClass=s=>s==='SUCCESS'?'status-good':s==='FAILURE'?'status-failed':'status-review';
+ const runLink=url=>{
+   if(!/^https:\/\/github\.com\/insk1285\/Feishu\/actions\/runs\/[0-9]+$/.test(String(url||'')))
+     return elt('span','링크 미확인');
+   const a=elt('a','GitHub 실행 ↗','run-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;
+ };
+ put('trackRows',tracks.available?tracks.items.map(r=>{
+   const state=elt('span',r.result==='SUCCESS'?'테스트 성공':r.result,statusClass(r.result));
+   return [r.name,state,r.checked,runLink(r.runUrl)]
+ }):[]);
+ const workflows=a.workflows||{},workflowLabel={
+   PASS_EXECUTION_ONLY:'실행 통과',FAILED:'실패',STALE:'갱신 지연',
+   IN_PROGRESS:'실행 중',NOT_RUN:'실행 기록 없음',
+   CANCELLED:'취소',SKIPPED:'건너뜀',UNVERIFIED:'미확인',BLOCKED:'차단',
+   NO_APPLY:'Writer 미실행',NO_MONITOR:'Monitor 미실행',
+   UNVERIFIED_WRITER_SCOPE:'Writer 범위 미검증',UNVERIFIED_MONITOR_SCOPE:'Monitor 범위 미검증'
+ };
+ put('workflowRows',workflows.available?workflows.items.map(r=>[
+   r.name+' · '+r.domain,
+   elt('span',workflowLabel[r.state]||r.state,
+     r.state==='PASS_EXECUTION_ONLY'?'status-good':r.state==='FAILED'?'status-failed':'status-review'),
+   r.updated||'미확인',r.scope,runLink(r.runUrl)
+ ]):[]);
+ put('areaRows',p.available?(p.areas||[]).map(r=>[r.name,fmt(r.done),fmt(r.partial),fmt(r.todo)]):[]);
+
+ const gate=a.acceptance||{available:false,status:'BLOCK',reason:'NOT_FETCHED',rows:[]};
+ const gateStatus=$('releaseGateStatus');
+ gateStatus.textContent=gate.available
+   ? '운영 승인: '+(gate.status==='READY_FOR_MANUAL_REVIEW'?'별도 수동 승인 필요':'BLOCK')+
+     ' · PASS '+gate.counts.pass+' / WARN '+gate.counts.warn+' / BLOCK '+gate.counts.block+
+     ' · 원본 '+(gate.checked||'미확인')+
+     (gate.reason==='ACCEPTANCE_SNAPSHOT_STALE'?' · 원본 갱신 지연':'')+
+     ' · 자동 Production 승격 불가'
+   : '운영 승인: BLOCK · 원본 검증 실패 ('+(gate.reason||'UNAVAILABLE')+')';
+ put('releaseGateRows',gate.available?gate.rows.map(r=>[
+   r.check,
+   elt('span',r.status,r.status==='PASS'?'status-good':r.status==='BLOCK'?'status-failed':'status-review'),
+   r.observed||r.evidence||'증거 없음',r.action||'원본 확인 필요'
+ ]):[]);
+
+ const issueBox=$('automationIssues');issueBox.replaceChildren();
+ const issues=[...new Set(a.issues||[])];
+ if(!p.available)issues.unshift('마스터 진행표 읽기 또는 검증 실패');
+ if(!tracks.available)issues.unshift('병렬 실행 결과 미확인');
+ if(!issues.length)issueBox.appendChild(elt('p','현재 연결된 상태 시트에서 별도 경고가 없습니다. 다른 워크플로의 미확인 상태까지 검증한 것은 아닙니다.'));
+ for(const item of issues)issueBox.appendChild(elt('div',item,'track-issue'));
+}
+function selectKpiMonth(months,now=Date.now()){
+ const available=(Array.isArray(months)?months:[]).filter(x=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.month||''));
+ const latest=[...new Set(available.map(x=>x.month))].sort().reverse();
+ const select=$('dashboardMonth'),prior=select.value;
+ const current=new Date(now+9*3600000).toISOString().slice(0,7);
+ const chosen=latest.includes(prior)?prior:latest.includes(current)?current:
+   latest.find(x=>x<=current)||latest[latest.length-1]||'';
+ select.replaceChildren(...latest.map(month=>{const opt=elt('option',month);opt.value=month;return opt}));
+ select.disabled=!latest.length;
+ if(chosen)select.value=chosen;
+ return available.find(x=>x.month===chosen)||{};
+}
+function draw(){if(!data)return;const m=selectKpiMonth(data.months);const ps=data.projects||[],ml=data.inbox||[],ls=data.leads||[];
+$('timestamp').textContent='최근 집계 '+(data.refreshed||'알 수 없음')+' · 웹에서 직접 조회';
+const netText=x=>x===null||x===undefined?'검증 대기':money(x);
+kpis('overviewKpi',[['Revenue (VAT 제외)',netText(m.netRevenue),'원본 Invoice 검증 후 공급가액'],['Invoice 발행 (VAT 포함)',money(m.actual),'세금계산서 원금액'],['검증 청구액 (VAT 포함)',money(m.verifiedBilling),'현금 수납 확인과 다름'],['Forecast (미확정)',money(m.forecast),kusd(m.forecastKUSD)+' · 별도 추정치']]);
+kpis('revenueKpi',[['Revenue (VAT 제외)',netText(m.netRevenue),m.netRevenueKUSD===null?'검증 대기':kusd(m.netRevenueKUSD)+' · 원본 Invoice 검증'],['Invoice 발행 (VAT 포함)',money(m.actual),'수납 확인과 다름'],['Pending (세금 기준 미확인)',money(m.pending),'Statement 확인 단계'],['Forecast (미확정)',money(m.forecast),'Revenue와 별도 추정치']]);
+put('overviewRevenue',data.months.map(r=>[r.month,netText(r.netRevenue),money(r.actual),money(r.pending),money(r.verifiedBilling),money(r.forecast)]));
+put('revenueRows',data.months.map(r=>[r.month,netText(r.netRevenue),money(r.actual),money(r.pending),money(r.verifiedBilling),kusd(r.verifiedBillingKUSD),money(r.forecast),kusd(r.forecastKUSD),r.invoices,r.openStatements]));
+const stats=new Map();for(const p of ps){const key=p.billing.startsWith('ISSUED')?'Invoice 발행':p.billing.includes('STATEMENT')?'Statement 대기':p.billing.includes('BLOCKED')?'보류':'진행 중';stats.set(key,(stats.get(key)||0)+1)}$('overviewStages').replaceChildren(...[...stats].map(([k,v])=>elt('p',k+'   '+v+'건')));
+$('overviewActions').replaceChildren(elt('p','미응답 메일 '+ml.length+'건'),elt('p','Lead '+ls.length+'건'),elt('p','미발행 Statement '+ps.filter(p=>p.pendingStatement).length+'개 프로젝트'));
+const pq=$('projectQuery').value.toLowerCase(),cat=$('projectStatus').value;
+const proj=ps.filter(p=>(!cat||String(p.billing||'').includes(cat))&&(!pq||
+  [p.project,p.amea,p.institution,p.customer,p.service,p.quoteFullName,p.cssProjectDescription].join(' ').toLowerCase().includes(pq)));
+const cov=data.projectCoverage||{};
+$('projectCoverage').textContent='프로젝트 '+fmt(cov.total??ps.length)+'건 · 단계 증거 '+fmt(cov.progressVerified??0)+'건 · SFDC Quote Full Name 확인 '+fmt(cov.quoteVerified??0)+
+  '건 · Quote 확인 필요 '+fmt(Math.max(0,(cov.total??ps.length)-(cov.quoteVerified??0)))+'건 · Prepayment '+fmt(cov.prepayment??0)+'건 · CSS 소스 '+(cov.cssSource||'미확인');
+const quoteCell=p=>{
+  const cell=elt('div',undefined,'quote-full-name');
+  if(p.quoteFullName){
+    cell.append(elt('div',p.quoteFullName),elt('small',p.quoteNameState==='SFDC_VERIFIED'?'SFDC Quote · AMEA 정확 일치':'복수 Quote · 확인 필요','source-hint'));
+  }else{
+    cell.append(elt('div','SFDC Quote Full Name 미연결'));
+    if(p.cssProjectDescription)cell.append(elt('small','CSS 프로젝트 원문: '+p.cssProjectDescription,'source-hint'));
+  }
+  return cell;
+};
+const progressCell=p=>{
+  const cell=elt('div',undefined,'progress-cell'),value=Number(p.progress);
+  if(p.progress===null||p.progress===undefined||!Number.isFinite(value)||value<0||value>100){
+    cell.append(elt('div','미확인','progress-value progress-missing'),elt('small','진행 증거 없음','source-hint'));return cell;
+  }
+  const track=elt('div',undefined,'progress-track'),fill=elt('div',undefined,'progress-fill');
+  track.setAttribute('role','progressbar');track.setAttribute('aria-label','프로젝트 진행률');
+  track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');
+  track.setAttribute('aria-valuenow',String(value));
+  fill.style.width=value+'%';track.append(fill);
+  cell.append(elt('div',value+'%','progress-value'),track,
+     elt('small',p.progressEvidence==='CSS_PROJECT_CHECKPOINT'?'CSS 진행 증거':'프로젝트별 CSS 메일 단계','source-hint'));
+  return cell;
+};
+const evidenceCell=p=>{
+  const cell=elt('div',undefined,'project-evidence');
+  const sif={WAIVED_PREPAYMENT:'SIF: Prepayment 면제',SUBMITTED:'SIF: 제출 확인',APPROVED:'SIF: 승인 확인',REQUESTED:'SIF: 요청 확인',NOT_VERIFIED:'SIF: 미확인'};
+  cell.append(elt('span',p.prepayment?'Prepayment: 등재':'Prepayment: 미확인'),
+     elt('span',sif[p.sifState]||'SIF: 미확인'),
+     elt('span',p.poState==='INFERRED_FROM_REPORT_OR_STATEMENT'?'PO: Report/Statement로 제출 간주':'PO: 직접 확인 필요'));
+  return cell;
+};
+put('projectRows',proj.map(p=>[
+  quoteCell(p),
+  [p.project,p.amea,p.institution,p.customer,p.service].filter(Boolean).join(' · '),
+  progressCell(p),
+  p.stage+' / '+p.status,
+  evidenceCell(p),
+  [p.expectedMonth||'예상월 미확인',p.billing||'청구 미확인'].join(' · '),
+  p.next||'후속 확인'
+]));
+const cr=data.contractReview||{available:false,items:[]},allContracts=cr.items||[];
+$('contractReviewSummary').textContent=!cr.available
+ ?'원본 검증 실패 또는 미동기화 · 계약번호 표시를 중단했습니다. 기존 Watch의 행번호 기반 X번호를 사용하지 않습니다.'
+ :'AMEA 원본 후보 '+cr.candidateCount+'건 / 미확인 '+cr.missingCount+'건 · 전체 '+allContracts.length+'건 · '+(cr.financeStale?'Feishu 결제 원본 오래됨 — 원본 재동기화 필요':'원본일 확인')+' · 계약 귀속·수금·발행 승인 0건';
+const cq=$('contractQuery').value.trim().toLowerCase(),cs=$('contractState').value;
+const crFiltered=allContracts.filter(r=>
+ (!cs||(cs==='candidate'?!!r.candidateX:cs==='missing'?!r.candidateX:!!r.financeStale))
+ &&(!cq||[r.amea,r.project,r.unsafeWatchX,r.candidateX,r.onlineH].join(' ').toLowerCase().includes(cq)));
+put('contractReviewRows',crFiltered.map(r=>[
+ r.project+' · '+r.amea,
+ r.unsafeWatchX?'⚠ '+r.unsafeWatchX+' (무효 연결)':'기존 값 없음',
+ r.onlineH||'근거 없음',
+ r.candidateX?r.candidateX+' · 검토 후보':'근거 없음 · 격리',
+ r.state+' · '+r.gate+' · '+(r.attributionVerified?'':'귀속 미승인'),
+ r.financeSourceDate+(r.financeStale?' · 최신 확인 필요':'')
+]));
+const ss=data.statements||[], sq=$('statementQuery').value.trim().toLowerCase(),stateFilter=$('statementState').value;
+const rows=ss.filter(r=>(!stateFilter||r.state.includes(stateFilter))
+    &&(!sq||[r.statementId,r.institution,r.customer,r.service,r.amea,r.project].join(' ').toLowerCase().includes(sq)));
+const pending=ss.filter(r=>r.state==='PENDING_VERIFIED');
+$('statementSummary').textContent=(data.statementSource==='QQ_VERIFIED'?'QQ 원본 검증':'프로젝트 현황 대체 조회 · 원본 메일 세부 연동 확인 필요')
+    +' · Pending '+pending.length+'건 / '+money(pending.reduce((n,r)=>n+(r.statementAmount||0),0))
+    +' · 현재 표시 '+rows.length+'건';
+const stateLabel=r=>({
+    PENDING_VERIFIED:'Pending · 원본 검증',PENDING_UNVERIFIED:'Pending · 금액 미검증',
+    INVOICED_MATCHED:'Tax Invoice 발행 · 금액 일치',
+    INVOICED_STATEMENT_UNVERIFIED:'Tax Invoice 발행 · Statement 별도 검증 필요',
+    INVOICE_ALLOCATION_REVIEW:'발행액 불일치 · 검토 필요',
+    SOURCE_LIFECYCLE_REVIEW:'Statement / 프로젝트 불일치 · 검토 필요'
+  })[r.state]||r.state;
+put('statementRows',rows.map(r=>[
+    r.statementId+' · '+(r.noticeAt||r.issuedAt||'날짜 미확인').slice(0,10),
+    [r.institution,r.customer,r.service,r.amea].filter(Boolean).join(' · '),
+    r.verified&&r.statementAmount!==null?money(r.statementAmount):'원본 미검증',
+    r.invoiceIds.length?money(r.invoiceAmount):'미발행',
+    stateLabel(r)+(r.invoiceIds.length?' · '+r.invoiceIds.join(' / '):'')
+]));
+const q=$('mailQuery').value.toLowerCase(),sorted=ml.filter(r=>!q||[r.subject,r.sender,r.project].join(' ').toLowerCase().includes(q)).sort((a,b)=>$('mailSort').value==='days'?b.days-a.days:String(b.received).localeCompare(String(a.received)));
+const bf=data.mailBackfill||{};
+$('mailBackfillStatus').textContent=bf.state==='NOT_VERIFIED'
+  ? '본문 동기화 감사 정보가 아직 검증되지 않았습니다.'
+  : 'QQ 메일 본문 백필 · '+(bf.state||'UNKNOWN')+' · 본문 '+(bf.bodyReady||0)+'건 / MIME 원문에 텍스트 없음 '+(bf.mimeEmpty||0)+'건 / 남은 대상 '+(bf.remaining||0)+'건 · '+(bf.updated||'');
+put('mailRows',sorted.map(r=>{
+ const btn=elt('button',r.uid?'본문 열기':'UID 없음','rowbutton');btn.disabled=!r.uid;
+ btn.addEventListener('click',async()=>{
+   btn.disabled=true;btn.textContent='확인 중';
+   try{
+     const opts={cache:'no-store',credentials:'same-origin'};
+     if(auth)opts.headers={Authorization:'Bearer '+auth};
+     const response=await fetch('/api/lifecycle/mail-body?uid='+encodeURIComponent(r.uid),opts);
+     let payload={};
+     try{payload=await response.json()}catch(_){}
+     $('dialogSubject').textContent=r.subject;
+     $('dialogMeta').textContent=r.sender+' · '+r.received;
+     if(response.ok){
+       $('dialogBody').textContent=payload.body||'';
+       r.bodyStatus=payload.classification||'BODY_VERIFIED';
+     }else if(response.status===404){
+       $('dialogBody').textContent=payload.classification==='BODY_OVERSIZE_MIME'
+        ? '원본 MIME이 12MiB 안전 제한을 초과하여 본문을 저장하지 않았습니다. 원본 메일에서 확인하세요.'
+        : '본문이 아직 캐시되지 않았거나 원본 MIME에 텍스트가 없습니다. ('+(payload.error||'NOT_CACHED')+')';
+     }else if(response.status===401){
+       $('dialogBody').textContent='로그인 세션이 만료되었습니다. Vercel 계정으로 다시 로그인해 주세요.';
+       $('login').hidden=false;
+     }else{
+       $('dialogBody').textContent='본문 조회 오류: '+(payload.error||response.status);
+     }
+     $('mailDialog').showModal();
+   }catch(error){
+     $('dialogSubject').textContent=r.subject;
+     $('dialogMeta').textContent=r.sender+' · '+r.received;
+     $('dialogBody').textContent='메일 본문 조회에 실패했습니다. '+error.message;
+     $('mailDialog').showModal();
+   }finally{btn.disabled=false;btn.textContent='본문 열기'}
+ });
+ return[r.priority,r.days+'일',r.sender+' · '+r.subject,r.received,r.project,btn];
+}));
+const lq=$('leadQuery').value.toLowerCase();put('leadRows',ls.filter(r=>!lq||[r.institution,r.customer,r.email].join(' ').toLowerCase().includes(lq)).map(r=>[r.priority,r.institution+' · '+r.customer,r.status,r.due,r.description]));
+drawAutomation();
+const healthMap=new Map((data.status||[]).map(r=>[r.name,r]));
+for(const r of data.automation?.health||[]){
+ if(!healthMap.has(r.name))healthMap.set(r.name,{name:r.name,state:r.status,updated:r.updated,details:'마스터 Health 원본'});
+}
+put('healthRows',[...healthMap.values()].map(r=>[r.name,r.state,r.updated,r.details]));
+$('salesSummary').textContent='현재 프로젝트 '+ps.length+'건, Lead '+ls.length+'건의 연계 조회가 가능합니다. Opportunity/Quote 직접 조회는 다음 데이터 계약을 통해 확장합니다.';
+}
+async function load(){
+ const token=$('token').value.trim()||auth;
+ $('load').disabled=true;$('state').textContent='갱신 중';
+ try{
+  const options={cache:'no-store',credentials:'same-origin'};
+  if(token)options.headers={Authorization:'Bearer '+token};
+  const res=await fetch('/api/lifecycle',options);
+  if(res.status===401){
+   auth=null;$('login').hidden=false;$('authNotice').hidden=false;$('ownerSmoke').disabled=true;
+   const reason=new URLSearchParams(window.location.search).get('auth')||'';
+   const labels={
+     owner_only:'로그인한 Vercel 계정이 이 웹의 소유자가 아닙니다. 계정을 전환한 후 다시 로그인하세요.',
+     state_missing:'로그인 인증 정보가 브라우저에서 전달되지 않았습니다. Safari 또는 Chrome 일반 탭으로 열어 다시 로그인하세요.',
+     state_invalid:'로그인 인증 세션이 만료되었거나 일치하지 않습니다. 다시 로그인하세요.',
+     provider_denied:'Vercel 인증이 취소되었거나 권한을 승인하지 않았습니다. 다시 로그인하세요.',
+     token_exchange:'Vercel 인증 토큰 교환에 실패했습니다. 앱의 등록된 Callback URL과 권한을 점검해야 합니다.',
+     access_token_missing:'Vercel 인증 서버가 토큰을 반환하지 않았습니다.',
+     userinfo_failed:'Vercel 사용자 정보 인증이 실패했습니다. 앱의 openid 권한을 점검해야 합니다.',
+     unknown:'Vercel 인증 실패 원인을 확인해야 합니다.'
+   };
+   $('authNotice').textContent=labels[reason]||'Vercel 계정으로 로그인하면 별도 조회 토큰 없이 연결됩니다. 계정 소유자만 접근할 수 있습니다.';
+   $('state').textContent='인증 필요';return;
+  }
+  if(!res.ok)throw Error('데이터 조회 실패 '+res.status);
+  data=await res.json();
+  auth=token||null;
+  $('token').value='';$('token').hidden=true;$('login').hidden=true;
+  $('state').textContent='연결됨';$('authNotice').hidden=true;$('ownerSmoke').disabled=false;
+  if(new URLSearchParams(window.location.search).has('auth'))history.replaceState(null,'',window.location.pathname);
+  draw();
+ }catch(e){$('ownerSmoke').disabled=true;$('state').textContent=e.message;$('authNotice').hidden=false;$('authNotice').textContent='데이터가 준비되지 않았습니다. '+e.message}
+ finally{$('load').disabled=false}
+}
+ async function runOwnerSmoke(){
+  const button=$('ownerSmoke'),status=$('ownerSmokeStatus');
+  button.disabled=true;status.textContent='실제 OAuth 세션과 Google Sheets 접근을 확인 중';
+  try{
+   // No bearer header: only a valid Vercel owner OAuth browser cookie is accepted.
+   const response=await fetch('/api/lifecycle/owner-smoke',{credentials:'same-origin',cache:'no-store'});
+   let result={};try{result=await response.json()}catch(_){}
+   if(response.ok&&result.state==='PASS'
+      &&result.auth==='VERCEL_OWNER_OAUTH'
+      &&result.lifecycle==='LIVE_SHEETS_VERIFIED'
+      &&result.mailBody==='EXACT_UID_BODY_VERIFIED'
+      &&result.revenue==='VAT_EXCLUDED_PARITY_VERIFIED'
+      &&result.contractReview==='AMEA_CANDIDATES_UNAPPROVED_CHECKED'){
+     status.textContent='브라우저 운영 점검 PASS · OAuth, Revenue, 메일 본문, AMEA 계약번호 후보 검증 확인. 계약 귀속·발행·수금은 미승인. Production 승격은 별도 승인 필요.';
+   }else{
+     status.textContent=response.status===401
+      ? 'OAuth 세션이 없습니다. Vercel 로그인을 다시 진행하세요.'
+      : '운영 점검 BLOCK · 원본/API 접근 실패: '+(result.error||response.status);
+   }
+  }catch(_err){status.textContent='운영 점검 BLOCK · 보호된 배포 또는 원본 API 접근 실패'}
+  finally{button.disabled=false}
+ }
+$('ownerSmoke').addEventListener('click',runOwnerSmoke);
+$('load').addEventListener('click',load);$('login').addEventListener('click',()=>{location.assign('/api/auth/authorize')});$('closeDialog').addEventListener('click',()=>$('mailDialog').close());
+$('dashboardMonth').addEventListener('change',draw);
+for(const id of ['statementQuery','statementState','projectQuery','projectStatus','mailQuery','mailSort','leadQuery','contractQuery','contractState'])$(id).addEventListener('input',draw);
+for(const btn of document.querySelectorAll('nav button[data-view]'))btn.addEventListener('click',()=>{for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b===btn);for(const v of document.querySelectorAll('.view'))v.classList.toggle('active',v.id===btn.dataset.view);$('heading').textContent=btn.textContent.trim()});
+load();setInterval(()=>{if(!document.hidden)load()},300000);
+})();
+</script></body></html>

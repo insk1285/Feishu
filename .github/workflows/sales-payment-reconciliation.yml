@@ -1,0 +1,53 @@
+name: Sales Payment Reconciliation QC
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/payment_reconciliation_qc.py'
+      - 'automation/feishu/test_payment_reconciliation_qc.py'
+      - '.github/workflows/sales-payment-reconciliation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sales-payment-reconciliation-qc
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Validate receipt candidate classifications (no external writes)
+        run: |
+          python3 -m py_compile automation/feishu/payment_reconciliation_qc.py
+          python3 automation/feishu/test_payment_reconciliation_qc.py
+
+  reconcile:
+    needs: offline
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 10
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      SFDC_UNIFIED_SHEET_ID: 1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI
+      # Non-main dispatch is always read-only. Preserve existing main dispatch behavior.
+      PAYMENT_QC_PREVIEW: ${{ github.ref != 'refs/heads/main' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install spreadsheet client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Compile QC and run offline safety checks
+        run: |
+          python3 -m py_compile automation/feishu/payment_reconciliation_qc.py
+          python3 automation/feishu/test_payment_reconciliation_qc.py
+      - name: Refresh invoice, Feishu and receipt proof QC
+        run: python3 automation/feishu/payment_reconciliation_qc.py

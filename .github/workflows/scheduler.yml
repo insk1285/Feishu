@@ -1,0 +1,83 @@
+name: Repository Scheduler
+# The one cron in this repository for the workflows listed in
+# automation/ops/scheduler.py. GitHub ran only ~10% of 100+ separate crons;
+# this dispatches each listed workflow once per missed tick of its own cron.
+# GitHub runs this repository's crons rarely, so each main run re-arms the
+# next one (rearm job: about 20 minutes after it started). The concurrency
+# group keeps one running and one pending run, so extra chains collapse.
+# An external trigger may also call workflow_dispatch on this file.
+# Nothing is dispatched until the repository variable SCHEDULER_ENABLED is
+# 'true', so this copy stays idle until kimtk94/Codex stops its scheduler.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'automation/ops/scheduler.py'
+      - 'automation/ops/test_scheduler.py'
+      - '.github/workflows/scheduler.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('scheduler-pr-{0}', github.event.pull_request.number) || 'repository-scheduler' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'requests>=2.31,<3'
+      - name: Cron matching, catch-up and migration contract
+        run: python -m unittest discover -s automation/ops -p 'test_scheduler.py' -v
+
+  dispatch:
+    needs: tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.SCHEDULER_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'requests>=2.31,<3'
+      - name: Dispatch workflows whose latest cron tick has no run yet
+        run: python automation/ops/scheduler.py
+
+  rearm:
+    # Keep the 20-minute cadence without an external trigger. Runs even when
+    # dispatch fails, so one bad run does not stop the chain.
+    needs: [tests, dispatch]
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.SCHEDULER_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PERIOD_SECONDS: 1200
+    steps:
+      - name: Dispatch the next scheduler run about 20 minutes after this one started
+        run: |
+          started=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .run_started_at)
+          wait=$(( $(date -d "$started" +%s) + PERIOD_SECONDS - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/scheduler.yml/dispatches" -f ref=main
+          echo "SCHEDULER_REARMED after=${wait}s"

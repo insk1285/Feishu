@@ -24,7 +24,7 @@ from run_monitor_flags import stage_flags,watch_schedule
 
 BASE="IpMkbUD0vaFqtYs93a3csXtdn1b"
 BASE_URL="https://ocnz4cb25scn.feishu.cn/base/"+BASE
-REPO="kimtk94/Codex"
+REPO="insk1285/Feishu"
 TABLE="Automation Run History"
 VIEW_OPERATION="최근 운영 실행"
 VIEW_PROBLEMS="확인 필요"

@@ -30,7 +30,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-REPO = "kimtk94/Codex"
+REPO = "insk1285/Feishu"
 UNIFIED = "feishu-sources-unified.yml"
 CSS_SHEET_DEFAULT = "1753nq7_zX-6ae7srmJryHrFECEG5L9Mjf7JvjrbFxVY"
 COMPONENTS = ("feishu_source_sheet", "online_project", "css_revenue_sheet")

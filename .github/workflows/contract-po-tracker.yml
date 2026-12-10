@@ -1,0 +1,74 @@
+name: Contract-triggered PO Required Tracker
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/contract_po_tracker.py'
+      - 'automation/feishu/test_contract_po_tracker.py'
+      - 'automation/feishu/test_po_owner_contract_scope.py'
+      - 'automation/feishu/test_po_downstream_inference.py'
+      - 'automation/feishu/test_po_manual_verification.py'
+      - 'automation/feishu/sales_native_home.py'
+      - '.github/workflows/contract-po-tracker.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'automation/feishu/contract_po_tracker.py'
+      - 'automation/feishu/test_po_owner_contract_scope.py'
+      - 'automation/feishu/test_contract_po_tracker.py'
+      - 'automation/feishu/test_po_downstream_inference.py'
+      - '.github/workflows/contract-po-tracker.yml'
+  workflow_dispatch:
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  workflow_run:
+    workflows:
+      - Jiin CRM 2026 Full Backfill One-Time
+      - Jiin CRM Sender-Only Feishu Import
+      - QQ Mail 2026 Historical Backfill
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('contract-po-owner-tests-{0}', github.event.pull_request.number) || 'contract-po-tracker-feishu' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify original contract gate and PO evidence
+        run: python3 -m unittest discover -s automation/feishu -p 'test_contract_po_tracker.py' -v
+      - name: Ensure only owner QQ Contracts trigger PO queue and stale Jiin contracts are excluded
+        run: python3 -m unittest discover -s automation/feishu -p 'test_po_owner_contract_scope.py' -v
+      - name: Verify Final Report/Statement implies submitted only after Contract
+        run: python3 -m unittest discover -s automation/feishu -p 'test_po_downstream_inference.py' -v
+      - name: Verify manual PO file proof gate and derived follow-up view
+        run: python3 -m unittest discover -s automation/feishu -p 'test_po_manual_verification.py' -v
+      - name: Verify existing SIF PO checks remain intact
+        run: python3 -m unittest discover -s automation/feishu -p 'test_jiin_crm_sif_po_audit.py' -v
+      - name: Verify native Feishu home navigation
+        run: python3 -m unittest discover -s automation/feishu -p 'test_sales_native_home.py' -v
+  sync:
+    needs: tests
+    if: ${{ needs.tests.result == 'success' && vars.JIIN_CRM_READY == 'true' && github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 20
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Sync PO due from verified contract emails (dedicated table only)
+        run: python3 automation/feishu/contract_po_tracker.py
+      - name: Publish PO required link in native Sales Home after table sync
+        env:
+          FEISHU_PORTAL_MODE: apply
+        run: python3 automation/feishu/sales_native_home.py

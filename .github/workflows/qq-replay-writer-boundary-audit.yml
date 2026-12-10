@@ -1,0 +1,102 @@
+name: QQ 2026 Replay Writer Boundary Audit (Read Only)
+on:
+  workflow_dispatch:
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'automation/css_mail/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'automation/css_mail/**'
+permissions:
+  contents: read
+concurrency:
+  group: qq-replay-writer-boundary-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run offline write-boundary tests
+        run: python3 -m unittest automation.css_mail.test_qq_replay_writer_exclusion_audit -v
+      - name: Verify private review schema and zero-authority contract
+        run: python3 -m unittest automation.css_mail.test_qq_replay_private_review_readonly -v
+      - name: Check exact seven-stage-row plan and no unauthorized issuance dates
+        run: python3 -m unittest automation.css_mail.test_qq_replay_plan_readonly -v
+      - name: Validate case-bound stage-only request intents (no execution)
+        run: python3 -m unittest automation.css_mail.test_qq_replay_stage_request_readonly -v
+      - name: Enforce complete post-save readback and untrusted receipt HOLD
+        run: |
+          python3 -m unittest automation.css_mail.test_qq_precursor_prewrite_gate -v
+          python3 -m unittest automation.css_mail.test_qq_precursor_replay_protocol -v
+      - name: Exercise local-only transaction and crash reconciliation
+        run: |
+          python3 -m unittest automation.css_mail.test_qq_replay_transaction_rehearsal -v
+          python3 -m automation.css_mail.qq_replay_transaction_rehearsal
+      - name: Simulate atomic Git receipt claims and replay HOLD (local only)
+        run: |
+          python3 -m unittest automation.css_mail.test_qq_replay_git_journal_demo -v
+          python3 -m automation.css_mail.qq_replay_git_journal_demo
+      - name: Verify private journal metadata guard with synthetic cases
+        run: python3 -m unittest automation.css_mail.test_qq_replay_private_store_preflight -v
+      - name: Verify read-only CSS Drive writer inventory HOLD contract
+        run: python3 -m unittest automation.css_mail.test_qq_replay_writer_access_audit -v
+      - name: Test private writer identity drift (synthetic only)
+        run: python3 -m unittest automation.css_mail.test_qq_replay_writer_identity_audit -v
+      - name: Audit all checked-out GitHub workflow writer routes
+        run: python3 -m automation.css_mail.qq_replay_writer_exclusion_audit
+
+  private-journal-preflight:
+    needs: inspect
+    if: ${{ github.event_name != 'pull_request' && needs.inspect.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: TaehoonServer
+    env:
+      QQ_REPLAY_PRIVATE_JOURNAL_REPO: ${{ secrets.QQ_REPLAY_PRIVATE_JOURNAL_REPO }}
+      QQ_REPLAY_PRIVATE_JOURNAL_READ_TOKEN: ${{ secrets.QQ_REPLAY_PRIVATE_JOURNAL_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check separate private receipt store metadata (GET only, always HOLD)
+        run: python3 -m automation.css_mail.qq_replay_private_store_preflight
+
+  private-review:
+    needs: inspect
+    if: ${{ github.event_name != 'pull_request' && needs.inspect.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment: TaehoonServer
+    env:
+      CKD_DRIVE_SA_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      CSS_SHEET_ID: ${{ vars.CSS_SHEET_ID }}
+      QQ_REPLAY_REVIEW_SHEET_ID: ${{ vars.QQ_REPLAY_REVIEW_SHEET_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only Google Sheets dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Compare private review preferences to live invoice evidence (no writes)
+        run: python3 -m automation.css_mail.qq_replay_private_review_readonly
+      - name: Inspect CSS source writer permissions (Drive GET, always HOLD)
+        run: python3 -m automation.css_mail.qq_replay_writer_access_audit
+      - name: Compare private writer identities to live CSS permissions (GET only)
+        run: python3 -m automation.css_mail.qq_replay_writer_identity_audit

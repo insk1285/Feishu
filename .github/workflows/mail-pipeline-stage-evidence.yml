@@ -1,0 +1,57 @@
+name: Mail Pipeline Stage Evidence (Read Only)
+on:
+  pull_request:
+    paths:
+      - 'automation/ops/mail_pipeline_stage_audit.py'
+      - 'automation/ops/test_mail_pipeline_stage_audit.py'
+      - 'automation/ops/mail_pipeline_recovery_plan.py'
+      - 'automation/ops/test_mail_pipeline_recovery_plan.py'
+      - '.github/workflows/mail-pipeline-stage-evidence.yml'
+  workflow_dispatch:
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s automation/ops -p 'test_mail_pipeline_stage_audit.py' -v
+      - run: python -m unittest discover -s automation/ops -p 'test_mail_pipeline_recovery_plan.py' -v
+  evidence:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python automation/ops/mail_pipeline_stage_audit.py --output audit-results/mail-pipeline-stages.json
+      - run: python automation/ops/mail_pipeline_recovery_plan.py --evidence audit-results/mail-pipeline-stages.json --output audit-results/mail-pipeline-recovery-plan.json
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mail-pipeline-stage-evidence
+          path: |
+            audit-results/mail-pipeline-stages.json
+            audit-results/mail-pipeline-recovery-plan.json
+          if-no-files-found: error
+          retention-days: 14
+

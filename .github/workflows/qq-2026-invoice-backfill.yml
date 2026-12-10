@@ -1,0 +1,121 @@
+name: QQ Historical Tax Invoice Backfill 2026
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/qq-2026-invoice-backfill.yml'
+      - 'automation/css_mail/qq_historical_invoice_backfill_2026_safe.py'
+      - 'automation/css_mail/qq_safe_backfill_ingest.py'
+      - 'automation/css_mail/qq_cursor_checkpoint_policy.py'
+      - 'automation/css_mail/test_qq_safe_backfill_ingest.py'
+      - 'automation/css_mail/test_qq_writer_integration.py'
+      - 'automation/css_mail/qq_preview_diagnostic.py'
+      - 'automation/css_mail/test_qq_preview_diagnostic.py'
+  # schedule: see automation/ops/scheduler.py (Repository Scheduler)
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qq-2026-invoice-backfill.yml'
+      - 'automation/css_mail/qq_historical_invoice_backfill_2026_safe.py'
+      - 'automation/css_mail/qq_safe_backfill_ingest.py'
+      - 'automation/css_mail/qq_cursor_checkpoint_policy.py'
+      - 'automation/css_mail/test_qq_safe_backfill_ingest.py'
+      - 'automation/css_mail/qq_preview_diagnostic.py'
+      - 'automation/css_mail/test_qq_preview_diagnostic.py'
+permissions:
+  contents: read
+concurrency:
+  # PRs run synthetic tests only; do not queue them behind authenticated previews.
+  # All live events retain the exact shared group and non-canceling behavior.
+  group: ${{ github.event_name == 'pull_request' && format('qq-historical-invoice-backfill-pr-{0}', github.event.pull_request.number) || 'qq-historical-invoice-backfill-shared-2026' }}
+  cancel-in-progress: false
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install isolated fake-client test requirements
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Prove safe cursor and no writes in synthetic PREVIEW
+        run: |
+          python3 -m unittest automation.css_mail.test_qq_cursor_checkpoint_policy -v
+          python3 -m unittest automation.css_mail.test_qq_safe_backfill_ingest -v
+          python3 automation/css_mail/test_qq_writer_integration.py
+          python3 -m unittest automation.css_mail.test_qq_preview_diagnostic -v
+
+  safe-preview:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 35
+    env:
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_QQ_MAIL_AUTH_CODE: ${{ secrets.CSS_QQ_MAIL_AUTH_CODE }}
+      CKD_DRIVE_SA_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      BACKFILL_YEAR: '2026'
+      BACKFILL_TAB: 'QQ 2026 Invoice Backfill'
+      BACKFILL_MAX_MATCHES: '4500'
+      BACKFILL_WRITE_MODE: 'PREVIEW'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only preflight dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Validate source gate with synthetic tests
+        run: |
+          python3 -m unittest automation.css_mail.test_qq_cursor_checkpoint_policy -v
+          python3 -m unittest automation.css_mail.test_qq_safe_backfill_ingest -v
+          python3 automation/css_mail/test_qq_writer_integration.py
+          python3 -m unittest automation.css_mail.test_qq_preview_diagnostic -v
+      - name: Check actual QQ source and fail closed before stage writes
+        run: |
+          python3 - <<'PY'
+          import datetime as dt,json,os,subprocess,sys
+          from pathlib import Path
+          from automation.css_mail.qq_preview_diagnostic import classify_preview,scan_receipt
+
+          cmd=[sys.executable,"automation/css_mail/qq_historical_invoice_backfill_2026_safe.py"]
+          started=dt.datetime.now(dt.timezone.utc)
+          completed=subprocess.run(cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+          finished=dt.datetime.now(dt.timezone.utc)
+          safe=classify_preview(completed.returncode,completed.stdout,completed.stderr)
+          # A failed/early preview cannot prove zero writes from missing counters.
+          safe.pop("business_writes", None)
+          counts=safe.get("preview_counts", {})
+          writes=[counts.get("sheet_writes"),counts.get("cursor_writes")]
+          safe["write_evidence_status"]=(
+              "REPORTED_NONZERO" if any(type(x) is int and x > 0 for x in writes)
+              else "REPORTED_ZERO" if all(type(x) is int and x == 0 for x in writes)
+              else "UNVERIFIED")
+          safe["scan_receipt"]=scan_receipt(
+              completed.returncode,completed.stdout,safe,started,finished,
+              os.environ["GITHUB_RUN_ID"],os.environ["GITHUB_RUN_ATTEMPT"],os.environ["GITHUB_SHA"])
+          # Retain only the classifier's allowlisted aggregate, never raw subprocess output.
+          Path("qq-2026-preview-aggregate.json").write_text(
+              json.dumps(safe,sort_keys=True),encoding="utf-8")
+          # Never print captured stdout/stderr: both can contain private data.
+          print("QQ_SAFE_PREVIEW_DIAGNOSTIC="+json.dumps(safe,sort_keys=True))
+          if (safe["status"] != "PASS" or
+              safe["scan_receipt"]["status"] != "PREVIEW_SCAN_COMPLETE_NOT_COMMITTED"):
+              print("QQ_SAFE_PREVIEW_HOLD: source or cursor requires review")
+              sys.exit(1)
+          print("QQ_SAFE_PREVIEW_PASS: source reviewed; staged writer remains separately gated")
+          PY
+      - name: Retain identifier-free preview diagnostic (30 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qq-2026-preview-aggregate
+          path: qq-2026-preview-aggregate.json
+          if-no-files-found: warn
+          retention-days: 30

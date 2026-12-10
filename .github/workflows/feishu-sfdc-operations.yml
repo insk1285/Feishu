@@ -1,0 +1,105 @@
+name: Feishu SFDC Operations Bridge
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'automation/feishu/sfdc_ops/**'
+      - 'masteros/web/scripts/sfdc_feishu_local_worker.py'
+      - '.github/workflows/feishu-sfdc-operations.yml'
+  pull_request:
+    paths:
+      - 'automation/feishu/sfdc_ops/**'
+      - 'masteros/web/scripts/sfdc_feishu_local_worker.py'
+      - '.github/workflows/feishu-sfdc-operations.yml'
+  # Schedule remains intentionally disabled until Feishu Base grants
+  # edit/manage permission to the existing application (91403).
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || 'feishu-sfdc-operations' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check source request schema, no-save guards and reconciliation
+        run: |
+          python3 -m unittest discover -s automation/feishu/sfdc_ops -p 'test_*.py' -v
+          python3 -m py_compile automation/feishu/sfdc_ops/*.py
+          python3 -m py_compile masteros/web/scripts/sfdc_feishu_local_worker.py
+  google-queue-bootstrap:
+    if: github.event_name != 'pull_request'
+    needs: offline-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: TaehoonServer
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Google Sheets client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Create and read back isolated SFDC command Queue and Results sheets
+        run: |
+          python3 -c "import sys,json;sys.path.insert(0,'automation/feishu/sfdc_ops');from feishu_sfdc_exchange import google_session,bootstrap_sheets,read_sheet,QUEUE_TAB,RESULTS_TAB,QUEUE_COLUMNS,RESULT_COLUMNS;s=google_session();bootstrap_sheets(s);a=read_sheet(s,QUEUE_TAB,'A1:R1');b=read_sheet(s,RESULTS_TAB,'A1:K1');assert a[0]==QUEUE_COLUMNS and b[0]==RESULT_COLUMNS;print(json.dumps({'status':'PASS','queue_header_readback':'PASS','results_header_readback':'PASS','crm_write_performed':False}))"
+  provision:
+    if: github.event_name != 'pull_request'
+    needs: offline-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: TaehoonServer
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ secrets.FEISHU_BASE_APP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Idempotently provision SFDC operations table and input form
+        run: python3 automation/feishu/sfdc_ops/feishu_sfdc_bridge.py bootstrap --write
+  sync:
+    needs: [provision, google-queue-bootstrap]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: TaehoonServer
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ secrets.FEISHU_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install private Google Sheets transport dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Feishu input → Google private queue, agent output → Feishu status
+        run: python3 automation/feishu/sfdc_ops/feishu_sfdc_exchange.py --write
+      - name: Declare action and CRM verification scope
+        if: always()
+        run: echo 'FEISHU_REQUEST_QUEUE_BRIDGE;NO_GITHUB_SFDC_SESSION;NO_CRM_SAVE_BY_ACTIONS;NO_VERCEL' >> "$GITHUB_STEP_SUMMARY"

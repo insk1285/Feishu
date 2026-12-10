@@ -1,0 +1,62 @@
+name: Weekly Quote Fourth Subscription Readback
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'automation/feishu/quote_header_live_readback.py'
+      - 'automation/feishu/test_quote_header_live_readback.py'
+      - 'automation/feishu/shortcut_chart_dashboards.py'
+      - 'automation/feishu/test_shortcut_chart_dashboards.py'
+      - '.github/workflows/weekly-quote-fourth-subscription-readback.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('quote-header-readback-pr-{0}', github.event.pull_request.number) || 'weekly-quote-fourth-subscription-readback' }}
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install read-only transport dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Test name, latest approval and price parity
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_quote_header_live_readback.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_shortcut_chart_dashboards.py' -v
+  live-readback:
+    needs: offline
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.offline.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 12
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install read-only clients
+        run: |
+          python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+          npm install --global '@larksuite/cli@1.0.99'
+      - name: Authenticate Feishu CLI for metadata reads
+        run: |
+          printf '%s' "$FEISHU_APP_SECRET" | lark-cli profile add --name quote-header-readback --app-id "$FEISHU_APP_ID" --brand feishu --app-secret-stdin
+          lark-cli profile use quote-header-readback
+      - name: Compare staged report, latest approvals, grid columns and chart configuration
+        run: python3 automation/feishu/quote_header_live_readback.py

@@ -1,0 +1,41 @@
+name: Feishu Online Project TAT Forecast
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: feishu-online-project-tat
+  cancel-in-progress: false
+jobs:
+  forecast:
+    environment: TaehoonServer
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ secrets.FEISHU_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      SFDC_UNIFIED_SHEET_ID: 1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Sheets dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Validate invoice-forecast deduplication rules
+        run: |
+          python3 -m unittest discover -s automation/feishu -p "test_tax_invoice_forecast_reconcile.py"
+          python3 -m unittest discover -s automation/feishu -p "test_online_project_tat_forecast.py"
+          python3 -m unittest discover -s automation/feishu -p "test_project_status_sync.py"
+      - name: Read Feishu and refresh private monthly forecast
+        run: python3 automation/feishu/online_project_tat_forecast.py
+      - name: Verify linked project and billing rules
+        run: python3 -m unittest discover -s automation/css_mail -p 'test_project_lifecycle_chain.py' -v
+      - name: Refresh linked project lifecycle after Feishu update
+        run: python3 automation/css_mail/project_lifecycle_refresh.py
+      - name: Verify Actual Pending Forecast rules
+        run: python3 -m unittest discover -s automation/css_mail -p 'test_revenue_lifecycle_monthly.py' -v
+      - name: Refresh monthly revenue after project update
+        run: python3 automation/css_mail/revenue_lifecycle_monthly.py

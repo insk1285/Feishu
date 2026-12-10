@@ -1,0 +1,43 @@
+name: Feishu Retire Superseded Dashboard Widgets
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: plan (read-only listing), apply (delete allowlisted widgets only) mark (rename leftovers to [삭제 예정]) or inventory (read-only list of all dashboards)
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply, mark, inventory]
+permissions:
+  contents: read
+concurrency:
+  group: feishu-retire-superseded-widgets
+  cancel-in-progress: false
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 10
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      FEISHU_RETIRE_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official Lark CLI
+        run: npm install --global '@larksuite/cli@1.0.99'
+      - name: Configure ephemeral Feishu app identity
+        run: |
+          printf '%s' "$FEISHU_APP_SECRET" | lark-cli profile add --name css-retire --app-id "$FEISHU_APP_ID" --brand feishu --app-secret-stdin
+          lark-cli profile use css-retire
+      - name: Plan or apply the allowlisted widget retirement
+        run: python3 automation/feishu/retire_superseded_dashboard_widgets.py

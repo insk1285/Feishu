@@ -1,0 +1,65 @@
+name: Feishu Project Status Sync
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/project_status_sync.py'
+      - 'automation/feishu/test_project_status_sync.py'
+      - 'automation/feishu/latest_source_sync.py'
+      - '.github/workflows/feishu-project-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: feishu-project-sync
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Verify safe Google Sheets transport retry and source status logic
+        run: |
+          python3 -m py_compile automation/feishu/project_status_sync.py
+          python3 -m unittest discover -s automation/feishu -p 'test_project_status_sync.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_latest_source_sync.py' -v
+
+  sync:
+    needs: offline
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 10
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ secrets.FEISHU_BASE_APP_TOKEN }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      SFDC_UNIFIED_SHEET_ID: 1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install private Google Sheets client
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Test latest source selection and safe evidence semantics
+        run: python3 -m unittest discover -s automation/feishu -p 'test_latest_source_sync.py'
+      - name: Validate safe Sheets transport retries and project flags
+        run: |
+          python3 -m unittest discover -s automation/feishu -p 'test_project_status_sync.py' -v
+          python3 -m unittest discover -s automation/feishu -p 'test_online_project_tat_forecast.py' -v
+      - name: Test latest dated source selection
+        run: python3 automation/feishu/test_latest_four_formats.py
+      - name: Validate source integration
+        run: python3 -m py_compile automation/feishu/project_status_sync.py automation/feishu/latest_source_sync.py
+      - name: Sync newest five private source snapshots and evidence flags
+        run: python3 automation/feishu/project_status_sync.py
+# First-run verification requested 2026-10-23 KST.
+      - name: Refresh Online TAT and invoice-deduplicated forecast
+        run: python3 automation/feishu/online_project_tat_forecast.py

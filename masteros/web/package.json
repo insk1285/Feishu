@@ -1,0 +1,15 @@
+{
+  "name": "masteros-web",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test:sfdc": "node --test tests/sfdc-krw-price-local-route.test.mjs tests/sfdc-krw-native-contact-lookup.test.mjs tests/sfdc-2026-krw-price-preview.test.mjs tests/sfdc-krw-customer-price-quality.test.mjs tests/sfdc-krw-held-process-breakdown.test.mjs tests/sfdc-local-process-draft.test.mjs tests/sfdc-local-save-review.test.mjs tests/sfdc-new-oppo-quote.test.mjs tests/sfdc-oppo-quote.test.mjs tests/sfdc-contact-first-command.test.mjs tests/sfdc-local-contact-evidence.test.mjs"
+  },
+  "dependencies": {
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
