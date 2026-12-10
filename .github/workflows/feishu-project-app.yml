@@ -1,0 +1,79 @@
+name: Feishu Project Management App Page
+on:
+  pull_request:
+    paths:
+      - 'automation/feishu/native_project_app.py'
+      - 'automation/feishu/test_native_project_app.py'
+      - '.github/workflows/feishu-project-app.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe and plan are read-only; move-in puts the Sales Base into the Workspace; apply creates missing components on the App page'
+        type: choice
+        options: [probe, plan, move-in, transfer-owner, apply]
+        default: probe
+      workspace_token:
+        description: 'Workspace token from the /base/workspace/ link (move-in only)'
+        required: false
+        default: ''
+      transfer_confirm:
+        description: 'transfer-owner only: type TRANSFER_SALES_BASE_OWNER'
+        required: false
+        default: ''
+      app_token:
+        description: 'BaseApp token from the /app/ link (empty for a Base-only probe)'
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: feishu-project-app
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit tests
+        working-directory: automation/feishu
+        run: python3 -m unittest test_native_project_app -v
+  run:
+    needs: offline
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 10
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_BASE_APP_TOKEN: ${{ vars.FEISHU_SALES_BASE_APP_TOKEN }}
+      FEISHU_PROJECT_APP_TOKEN: ${{ inputs.app_token }}
+      FEISHU_WORKSPACE_TOKEN: ${{ inputs.workspace_token }}
+      FEISHU_NEW_OWNER_EMAIL: taehoon.kim@novogene.com
+      PROJECT_APP_TRANSFER: ${{ inputs.transfer_confirm == 'TRANSFER_SALES_BASE_OWNER' && '1' || '0' }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official Lark CLI
+        run: npm install --global '@larksuite/cli@1.0.99'
+      - name: Configure ephemeral Feishu app identity
+        run: |
+          printf '%s' "$FEISHU_APP_SECRET" | lark-cli profile add --name css-project-app --app-id "$FEISHU_APP_ID" --brand feishu --app-secret-stdin
+          lark-cli profile use css-project-app
+      - name: Project management App page (no record writes)
+        working-directory: automation/feishu
+        run: python3 native_project_app.py --mode "$MODE"
