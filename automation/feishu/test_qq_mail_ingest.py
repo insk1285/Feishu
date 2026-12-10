@@ -169,6 +169,14 @@ class MailFeishuTests(unittest.TestCase):
         m.set_content('<p>Hello</p><script>secret</script>', subtype="html")
         self.assertEqual(q.extract_body(m), "Hello")
 
+    def test_http_error_reason_keeps_only_numeric_feishu_code(self):
+        import urllib.error
+        body = io.BytesIO(b'{"code":1254607,"msg":"customer@example.com"}')
+        exc = urllib.error.HTTPError("u", 400, "Bad", {}, body)
+        self.assertEqual(q.feishu_error_code(exc), "_CODE_1254607")
+        self.assertEqual(q.feishu_error_code(
+            urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(b"<html>"))), "")
+
 
 if __name__ == "__main__":
     unittest.main()

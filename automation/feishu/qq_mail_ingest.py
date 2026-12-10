@@ -57,6 +57,15 @@ def required(name):
     return value
 
 
+def feishu_error_code(exc):
+    """Numeric Feishu error code from an HTTP error body, never its message."""
+    try:
+        code = json.loads(exc.read(4096).decode("utf-8", "replace")).get("code")
+    except Exception:
+        return ""
+    return "_CODE_" + str(code) if isinstance(code, int) else ""
+
+
 def api(method, path, token=None, data=None, action="feishu_api"):
     headers = {"Content-Type": "application/json"}
     if token:
@@ -74,7 +83,7 @@ def api(method, path, token=None, data=None, action="feishu_api"):
                 obj = json.load(response)
                 response_headers = getattr(response, "headers", None)
         except urllib.error.HTTPError as exc:
-            reason = action + "_HTTP_" + str(exc.code)
+            reason = action + "_HTTP_" + str(exc.code) + feishu_error_code(exc)
             throttled = exc.code == 429
             response_headers = exc.headers
             exc.close()
@@ -100,11 +109,11 @@ def api(method, path, token=None, data=None, action="feishu_api"):
     return obj.get("data") or {}
 
 
-def list_all(path, token, action):
+def list_all(path, token, action, page_size=100):
     rows = []
     cursor = ""
     for _ in range(1000):
-        qs = urllib.parse.urlencode({"page_size": 100, **({"page_token": cursor} if cursor else {})})
+        qs = urllib.parse.urlencode({"page_size": page_size, **({"page_token": cursor} if cursor else {})})
         data = api("GET", path + "?" + qs, token, action=action)
         rows.extend(data.get("items") or [])
         if not data.get("has_more"):

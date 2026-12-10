@@ -87,7 +87,7 @@ def main():
     if any(field_counts[name] != 1 or field_types[name] != 1 for name in q.FIELDS):
         raise q.SafeError("AUDIT_STAGING_FIELD_SCHEMA_MISMATCH")
 
-    records = q.list_all(table_path + "/records", token, "audit_records")
+    records = q.list_all(table_path + "/records", token, "audit_records", page_size=500)
     metrics = summarize(records)  # Duplicate/malformed mail keys fail closed.
 
     for name, value in metrics.items():

@@ -52,7 +52,7 @@ class AuditTests(unittest.TestCase):
         field_data = fields if fields is not None else [
             {"field_name": name, "type": 1} for name in q.FIELDS
         ]
-        def list_records(path, token, action):
+        def list_records(path, token, action, page_size=100):
             if action == "audit_tables":
                 return tables
             if action == "audit_records":
@@ -111,7 +111,7 @@ class AuditTests(unittest.TestCase):
             self.run_readonly_audit(["QQ Mail Intake"], [record(1), record(1)])
 
     def test_ledger_fetch_error_not_a_false_pass(self):
-        def fail_query(path, token, action):
+        def fail_query(path, token, action, page_size=100):
             if action == "audit_tables":
                 return [{"name": "QQ Mail Intake", "table_id": "tblA"}]
             raise q.SafeError("AUDIT_RECORD_SOURCE_UNAVAILABLE")
