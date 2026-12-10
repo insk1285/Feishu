@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Project management as a Feishu BaseApp page: charts on top, full table below.
+
+A Base dashboard cannot hold a table, so the project-management view moves to
+an App Mode page in the same Workspace as the Sales Base. Its list components
+read Project Progress Board directly; a cell edited there is saved to that
+same record. Only the six manual fields survive the 20-minute source sync
+(sales_metrics_sync.PROJECT_MANAGEMENT_FIELDS); every other column is
+rewritten from the CSS source, so the page says so next to the table.
+
+Modes:
+  probe  read-only. Reads the Base, the App (if a token is given) and its pages.
+  plan   read-only. Lists the components apply would create.
+  apply  creates the missing components on the page, one at a time. Never
+         updates, deletes or moves an existing component, and never writes
+         records. The App itself is made by a person in the Feishu UI, so it
+         is owned by that person and not by the bot.
+"""
+import argparse
+import json
+import os
+import sys
+
+from project_sif_decision import DECISION as SIF_DECISION
+from native_dashboard_cli import (
+    BASE, TABLE, SIF_MISSING_CARD, SIF_NOT_SUBMITTED, UNPAID_BY_PROJECT, UNPAID_FILTER,
+    PROJECT_PAGE_BLOCKS, cli, collect,
+)
+
+PAGE_NAME = "프로젝트 관리"
+TABLE_LIST = "전체 프로젝트 표"
+SIF_LIST = "SIF 미제출 프로젝트"
+UNPAID_LIST = "미결제 프로젝트"
+NOTE = "표 편집 안내"
+# Same names as sales_metrics_sync.PROJECT_MANAGEMENT_FIELDS (a test pins it;
+# the sync itself is not imported because of its Sheets dependencies).
+EDITABLE_FIELDS = ("관리 담당", "관리 우선순위", "관리 상태", "다음 확인일", "관리 메모", SIF_DECISION)
+NOTE_TEXT = (
+    "**표에서 고친 값이 유지되는 열:** " + " · ".join(EDITABLE_FIELDS) + "\n"
+    "공정·진행률·결제 같은 나머지 열은 20분마다 CSS 원본에서 다시 계산되어, "
+    "여기서 고쳐도 다음 동기화 때 원래 값으로 돌아갑니다."
+)
+# App chart types (lark-base-app-block-data-config): no ranking, so ranked
+# per-project lists become list components below.
+APP_CHART_TYPES = {"column", "bar", "line", "pie", "ring", "area", "combo",
+                   "scatter", "funnel", "wordCloud", "radar", "statistics"}
+MODES = ("probe", "plan", "apply")
+
+
+class AppError(RuntimeError):
+    pass
+
+
+def chart_config(config):
+    """Dashboard flat config -> App multi-source config (same field semantics)."""
+    source = {k: v for k, v in config.items()
+              if k in {"table_name", "series", "count_all", "group_by", "filter"}}
+    if "table_name" not in source or ("series" in source) == bool(source.get("count_all")):
+        raise AppError("PROJECT_APP_CHART_SOURCE_INVALID")
+    return {"base_token": BASE, "data_sources": [source]}
+
+
+def list_config(filt=None, sort_field=None):
+    config = {"base_token": BASE, "table_name": TABLE}
+    if filt:
+        config["filter"] = filt
+    if sort_field:
+        config["sort_by"] = [{"field_name": sort_field, "desc": False}]
+    return config
+
+
+def build_specs():
+    """Reading order: note, summary charts, project lists, full table."""
+    charts = [(n, k, c) for n, k, c in PROJECT_PAGE_BLOCKS if k in APP_CHART_TYPES]
+    specs = [{"name": NOTE, "type": "text", "data_config": {"text": NOTE_TEXT}}]
+    specs += [{"name": n, "type": k, "data_config": chart_config(c)} for n, k, c in charts]
+    specs += [
+        {"name": SIF_LIST, "type": "list", "sub_type": "standard",
+         "data_config": list_config({"conjunction": "and", "conditions": [SIF_NOT_SUBMITTED]},
+                                    "Project Display Name")},
+        {"name": UNPAID_LIST, "type": "list", "sub_type": "standard",
+         "data_config": list_config(UNPAID_FILTER, "Project Display Name")},
+        {"name": TABLE_LIST, "type": "list", "sub_type": "standard",
+         "data_config": list_config(sort_field="Project Display Name")},
+    ]
+    names = [s["name"] for s in specs]
+    if len(names) != len(set(names)):
+        raise AppError("PROJECT_APP_DUPLICATE_NAME")
+    if SIF_MISSING_CARD not in names or UNPAID_BY_PROJECT not in names:
+        raise AppError("PROJECT_APP_SUMMARY_MISSING")
+    return specs
+
+
+def listing(response, key):
+    """Exactly one items/has_more envelope; returns (items, page_token|None)."""
+    rows = [r for r in collect(response) if isinstance(r.get(key), list) and "has_more" in r]
+    if len(rows) != 1:
+        raise AppError("PROJECT_APP_LIST_UNREADABLE")
+    env = rows[0]
+    if env["has_more"] is False:
+        return env[key], None
+    token = env.get("page_token")
+    if env["has_more"] is not True or not isinstance(token, str) or not token:
+        raise AppError("PROJECT_APP_INCOMPLETE_LIST")
+    return env[key], token
+
+
+def read_all(runner, args, key):
+    items, seen, token = [], set(), None
+    while True:
+        page = runner(*args, "--page-size", "100", *(["--page-token", token] if token else []))
+        rows, token = listing(page, key)
+        items += rows
+        if token is None:
+            return items
+        if token in seen:
+            raise AppError("PROJECT_APP_INCOMPLETE_LIST")
+        seen.add(token)
+
+
+def find_page(runner, app):
+    pages = read_all(runner, ["+app-page-list", "--app-token", app], "items")
+    hits = [p for p in pages if isinstance(p, dict) and p.get("name") == PAGE_NAME]
+    if len(hits) > 1:
+        raise AppError("PROJECT_APP_DUPLICATE_PAGE")
+    if not hits:
+        return None, pages
+    pid = hits[0].get("page_id") or hits[0].get("id")
+    if not isinstance(pid, str) or not pid:
+        raise AppError("PROJECT_APP_PAGE_ID_UNREADABLE")
+    return pid, pages
+
+
+def block_names(runner, app, page):
+    rows = read_all(runner, ["+app-block-list", "--app-token", app, "--page-id", page], "items")
+    names = {}
+    for row in rows:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str):
+            raise AppError("PROJECT_APP_BLOCK_UNREADABLE")
+        if name in names:
+            raise AppError("PROJECT_APP_DUPLICATE_BLOCK")
+        names[name] = row.get("type")
+    return names
+
+
+def probe(runner, app):
+    base = runner("+base-get", "--base-token", BASE)
+    info = [r for r in collect(base) if r.get("app_token") == BASE or r.get("base_token") == BASE]
+    keys = sorted({k for r in info for k in r if "workspace" in k.lower()})
+    out = {"base_readable": bool(info), "base_workspace_keys": keys}
+    if app:
+        runner("+app-get", "--app-token", app)
+        pid, pages = find_page(runner, app)
+        out.update(app_readable=True, pages=len(pages), project_page=bool(pid))
+        if pid:
+            out["page_blocks"] = len(block_names(runner, app, pid))
+    return out
+
+
+def reconcile(mode, app, runner=cli):
+    if mode not in MODES:
+        raise AppError("PROJECT_APP_BAD_MODE")
+    specs = build_specs()
+    if mode == "probe":
+        return {**probe(runner, app), "writes": 0}
+    if not app:
+        raise AppError("PROJECT_APP_TOKEN_REQUIRED")
+    pid, _ = find_page(runner, app)
+    if not pid:
+        # The person names (or renames the default) page in the UI first, so
+        # this owner never creates a stray page in someone else's App.
+        raise AppError("PROJECT_APP_PAGE_MISSING")
+    existing = block_names(runner, app, pid)
+    for spec in specs:
+        if spec["name"] in existing and existing[spec["name"]] != spec["type"]:
+            raise AppError("PROJECT_APP_BLOCK_TYPE_CONFLICT")
+    missing = [s for s in specs if s["name"] not in existing]
+    if mode == "plan":
+        return {"page": pid, "missing": [s["name"] for s in missing], "writes": 0}
+    writes = 0
+    for spec in missing:  # serial: same-page creates must not overlap
+        args = ["+app-block-create", "--app-token", app, "--page-id", pid,
+                "--name", spec["name"], "--type", spec["type"],
+                "--data-config", json.dumps(spec["data_config"], ensure_ascii=False)]
+        if spec.get("sub_type"):
+            args += ["--sub-type", spec["sub_type"]]
+        runner(*args)
+        writes += 1
+        now = block_names(runner, app, pid)
+        if now.get(spec["name"]) != spec["type"] or not set(existing).issubset(now):
+            raise AppError("PROJECT_APP_CREATE_READBACK_FAILED")
+        existing = now
+    return {"page": pid, "missing": [], "writes": writes, "record_writes": 0}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=MODES, default="probe")
+    args = parser.parse_args()
+    if os.environ.get("FEISHU_BASE_APP_TOKEN") != BASE:
+        raise AppError("PROJECT_APP_REFUSE_OTHER_BASE")
+    app = (os.environ.get("FEISHU_PROJECT_APP_TOKEN") or "").strip()
+    print("PROJECT_APP_PASS " + json.dumps(reconcile(args.mode, app), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("PROJECT_APP_FAILED=" + (str(exc) if isinstance(exc, RuntimeError)
+              else type(exc).__name__), file=sys.stderr)
+        sys.exit(1)
