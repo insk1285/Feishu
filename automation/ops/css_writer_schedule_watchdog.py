@@ -354,6 +354,11 @@ def main():
         result=reconcile(feishu_runs,qq_runs,now,auto,
                          lambda:dispatch_existing_writer(repo,token),
                          verified_applied_ids=verified)
+        # The QQ 2026 mail backfill is retired (off the schedule), so its run age
+        # is no longer a health signal. Its last runs stay visible in Actions.
+        result["qq_2026"]={"state":"RETIRED","eligible":False,
+                           "last_attempt_age_hours":None,"last_success_age_hours":None,
+                           "verified_recovered_success":False}
         # Read-only QQ status is isolated from the existing Feishu dispatch decision.
         try:
             result["qq_sync"] = qq_sync_health(request_json(repo, QQ_SYNC, token), now,
@@ -377,7 +382,7 @@ def main():
     if summary:
         with open(summary,"a",encoding="utf-8") as out:
             out.write("## Recurring ingestion health (schedule vs independent watchdog)\n\n")
-            out.write("Existing Feishu unified Writer only; no new writer. QQ 2026 backfill monitored only.\n\n")
+            out.write("Existing Feishu unified Writer only; no new writer. QQ 2026 backfill retired.\n\n")
             out.write("| Pipeline | Health state | Last verified writer/schedule success age (h) | Last attempt age (h) |\n")
             out.write("|---|---|---:|---:|\n")
             for name in ("feishu","qq_2026"):

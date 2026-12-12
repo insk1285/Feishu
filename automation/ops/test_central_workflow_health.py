@@ -207,9 +207,9 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(len(refs),len(set(refs)))
         self.assertTrue(expected.issubset(set(refs)))
         rows=make_rows(lambda filename:[run(id=98765)],NOW)
-        self.assertEqual(len(rows),23)
+        self.assertEqual(len(rows),22)
         for label in ("Feishu Unified Writer","Feishu Recovery Watchdog",
-                      "CSS Original/Mirror Audit","QQ 2026 Historical Backfill"):
+                      "CSS Original/Mirror Audit"):
             self.assertIn(label, [r[0] for r in rows[1:]])
         self.assertTrue(all(row[2]=="PASS_EXECUTION_ONLY" for row in rows[1:] if row[0] not in ("QQ General Mail Sync","QQ Mail Source")))
         self.assertEqual(next(row for row in rows if row[0]=="QQ General Mail Sync")[2],"UNVERIFIED_WRITER_SCOPE")

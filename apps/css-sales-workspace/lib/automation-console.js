@@ -19,7 +19,6 @@ const REQUIRED_WORKFLOWS=Object.freeze({
   "Feishu Unified Writer": "feishu-sources-unified.yml",
   "Feishu Recovery Watchdog": "css-recurring-sources-watchdog.yml",
   "CSS Original/Mirror Audit": "css-live-freshness-evidence.yml",
-  "QQ 2026 Historical Backfill": "qq-mail-2026-backfill.yml",
   "Web Body Sync": "css-web-body-sync.yml",
   "CSS API Source Contract": "css-source-backed-api-contract.yml",
   "Web Console CI": "css-central-operations-console-tests.yml",
