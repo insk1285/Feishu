@@ -348,11 +348,12 @@ class MailOnlyTests(unittest.TestCase):
     def test_stale_or_failed_backfill_cannot_pass(self):
         import datetime as dt
         now=dt.datetime(2026,11,22,12,0,tzinfo=dt.timezone.utc)
+        old=[{"year":"2026","status":"SCAN_COMPLETE",
+              "last_run_utc":"2026-11-19T00:00:00+00:00"}]
         with self.assertRaisesRegex(ValueError,"BACKFILL_AUDIT_STALE"):
-            verify_backfill_freshness([
-                {"year":"2026","status":"SCAN_COMPLETE",
-                 "last_run_utc":"2026-11-19T00:00:00+00:00"}
-            ],now=now)
+            verify_backfill_freshness(old,now=now,max_age_hours=36)
+        # Retired backfill: an old SCAN_COMPLETE audit is reported, not blocked.
+        self.assertEqual(verify_backfill_freshness(old,now=now)["status"],"SOURCE_FRESH")
         with self.assertRaisesRegex(ValueError,"BACKFILL_AUDIT_NOT_COMPLETE"):
             verify_backfill_freshness([
                 {"year":"2026","status":"SCAN_PARTIAL",

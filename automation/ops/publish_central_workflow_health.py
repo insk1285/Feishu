@@ -37,7 +37,6 @@ WORKFLOWS=(
  ("Feishu Unified Writer","Payment","feishu-sources-unified.yml",6,"ACTIVE schedule 8/day. Exact source-to-mirror postcheck required; successful CI-only dispatch is NOT a writer materialization, no bank proof"),
  ("Feishu Recovery Watchdog","Automation","css-recurring-sources-watchdog.yml",6,"ACTIVE 3h check plus independent workflow_run; completed tests alone do not prove monitor/dispatch or source parity"),
  ("CSS Original/Mirror Audit","Audit","css-live-freshness-evidence.yml",8,"ACTIVE scheduled 4/day; snapshot mismatches remain HOLD, green job is not business acceptance"),
- ("QQ 2026 Historical Backfill","Mail","qq-mail-2026-backfill.yml",12,"ACTIVE 6h guarded backfill; skipped writer means no ingestion; historical UID missing is NOT customer leads"),
  ("Web Body Sync","Web","css-web-body-sync.yml",24,"Source-body caching/availability, not browser E2E"),
  ("CSS API Source Contract","Web","css-source-backed-api-contract.yml",36,"Real Sheets + local handler contract; NOT Vercel OAuth/Preview E2E"),
  ("Web Console CI","Web","css-central-operations-console-tests.yml",72,"Mock/static tests only; authenticated E2E pending"),

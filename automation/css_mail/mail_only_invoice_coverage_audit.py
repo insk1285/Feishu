@@ -36,7 +36,7 @@ KST=dt.timezone(dt.timedelta(hours=9))
 
 
 
-def verify_backfill_freshness(rows, now=None, max_age_hours=36):
+def verify_backfill_freshness(rows, now=None, max_age_hours=None):
     """Fail closed on missing or stale QQ scan; a green workflow is not source parity."""
     if not rows or "year" not in rows[0] or "status" not in rows[0]:
         raise ValueError("BACKFILL_AUDIT_SCHEMA_MISSING")
@@ -58,7 +58,9 @@ def verify_backfill_freshness(rows, now=None, max_age_hours=36):
          stamp.astimezone(dt.timezone.utc)).total_seconds()/3600
     if age < -5/60:
         raise ValueError("BACKFILL_AUDIT_CLOCK_SKEW")
-    if age>max_age_hours:
+    # None: the backfill that refreshed this audit is retired, so age is
+    # reported but not enforced.
+    if max_age_hours is not None and age>max_age_hours:
         raise ValueError("BACKFILL_AUDIT_STALE")
     return {"status":"SOURCE_FRESH","last_scan_utc":stamp.isoformat(),
             "age_hours":round(max(age,0),2)}

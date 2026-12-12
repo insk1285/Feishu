@@ -14,6 +14,10 @@ from pathlib import Path
 
 YEAR = os.getenv("BACKFILL_YEAR", "2026")
 MAX_AGE_HOURS = 36
+# The 2026 invoice backfill is PREVIEW-only and the QQ mail backfill is retired,
+# so no job refreshes the SCAN_COMPLETE audit any more. Scan age is reported
+# but no longer turns the status STALE.
+ENFORCE_SCAN_SLA = False
 
 
 def timestamp(value):
@@ -60,7 +64,9 @@ def indexed(rows, required, label):
     return result
 
 
-def summarize(qq_rows, css_rows, extract_rows, audits, now=None):
+def summarize(qq_rows, css_rows, extract_rows, audits, now=None,
+              enforce_sla=None):
+    enforce_sla = ENFORCE_SCAN_SLA if enforce_sla is None else enforce_sla
     now = now or dt.datetime.now(dt.timezone.utc)
     if now.tzinfo is None:
         raise ValueError("VERIFICATION_CLOCK_NAIVE")
@@ -106,7 +112,8 @@ def summarize(qq_rows, css_rows, extract_rows, audits, now=None):
     if any(t > now + dt.timedelta(minutes=5) for t in ingests):
         raise ValueError("EXTRACT_CLOCK_SKEW")
 
-    if age_hours > MAX_AGE_HOURS:
+    stale = age_hours > MAX_AGE_HOURS
+    if stale and enforce_sla:
         status = "STALE"
     elif before_scan or blank_qq_month or qq_css_gap:
         status = "HOLD"
@@ -135,7 +142,8 @@ def summarize(qq_rows, css_rows, extract_rows, audits, now=None):
         "backfill_scan_at": scanned.isoformat(),
         "backfill_scan_age_hours": round(age_hours, 3),
         "backfill_scan_sla_hours": MAX_AGE_HOURS,
-        "backfill_scan_freshness": "STALE" if age_hours > MAX_AGE_HOURS else "FRESH",
+        "backfill_scan_freshness": ("FRESH" if not stale else
+                                    "STALE" if enforce_sla else "NOT_ENFORCED"),
         "backfill_scan_evidence": "PERSISTED_SCAN_COMPLETE_AUDIT",
         "sink_updated_at": None,  # CSS List has no actual destination update timestamp.
         "verified_at": now.isoformat(),
