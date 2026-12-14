@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "css_mail"))
 
 import target_logic as tl  # noqa: E402
-from notion_store import T_CAND, Notion, StoreError  # noqa: E402
+from notion_store import T_CAND, T_PROJ, Notion, StoreError  # noqa: E402
 
 
 def env_list(name):
@@ -61,6 +61,12 @@ def main(argv):
         raise RuntimeError("LEDGER_EMPTY; Notion left unchanged")
     own = tl.addresses(os.environ.get("CSS_QQ_MAIL_ADDRESS", ""))
     index = tl.MailIndex(messages, own)
+    customers = tl.ProjectIndex(messages, own)
+    project_ids = {}
+    for rec in notion.records(T_PROJ):
+        amea = str((rec.get("fields") or {}).get("AMEA") or "").strip().upper()
+        if amea:
+            project_ids[amea] = rec["record_id"]
     try:
         unanswered = tl.unanswered_index(ua.table(session, ua.OUTPUT, "U", 1600))
     except Exception as e:  # tab missing/unreadable: keep previous unanswered values in Notion
@@ -82,6 +88,12 @@ def main(argv):
         if unanswered is None:
             for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목"):
                 want.pop(k)
+        found = customers.projects(target, project_ids) if not target.startswith("@") else set()
+        if found:
+            stats["linked"] += 1
+        want.update(tl.customer_fields(want.get("상태", state), f.get("고객 프로젝트"), found, auto_state))
+        if want.get("상태") == state:
+            want.pop("상태")
         diff = tl.changes(f, want)
         stats[mail["status"]] += 1
         if unanswered is not None and want["미회신 건수"]:

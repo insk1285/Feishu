@@ -17,6 +17,15 @@ LEDGER_HEAD = ["canonical_key", "source_table", "source_row", "legacy_uid", "ima
                "fetched_at_utc", "in_reply_to", "references", "migration_state", "owner_verification", "invoice_numbers"]
 
 
+AMEA = re.compile(r"\bAMEA\d{7,}(?:-\d{1,3})?\b", re.I)
+MAX_PROJECTS_PER_MAIL = 3   # statements/summaries that list many projects say nothing about who owns which
+MAX_PEOPLE_PER_MAIL = 10    # mass mail
+
+
+def amea_numbers(*values):
+    return {m.upper() for v in values for m in AMEA.findall(str(v or ""))}
+
+
 def addresses(value):
     return {a.strip().casefold() for _, a in getaddresses([str(value or "")]) if "@" in a}
 
@@ -71,7 +80,8 @@ def ledger_messages(rows, delegates=()):
         if not at:
             continue
         msg = {"direction": direction, "at": at, "subject": r["subject"],
-               "from": addresses(r["from_email"]), "rcpt": addresses(r["recipient_to"]) | addresses(r["cc"])}
+               "from": addresses(r["from_email"]), "rcpt": addresses(r["recipient_to"]) | addresses(r["cc"]),
+               "amea": amea_numbers(r["amea_numbers"], r["subject"])}
         if direction == "INBOUND" and msg["from"] & delegates and any(a not in delegates for a in msg["rcpt"]):
             msg = dict(msg, direction="OUTBOUND")
         out.append(msg)
@@ -112,6 +122,48 @@ class MailIndex:
                 "replied_after_send": bool(sent and last_recv and last_recv > sent[0])}
 
 
+class ProjectIndex:
+    """exact address → AMEA numbers of project mail exchanged with that address.
+
+    Only exact addresses (never @domain), only the outside party of the message,
+    and only mail that names at most MAX_PROJECTS_PER_MAIL projects.
+    """
+
+    def __init__(self, messages, own_addresses=()):
+        own = {a.casefold() for a in own_addresses}
+        own_domains = {domain_of(a) for a in own}
+        self.by_address = {}
+        for m in messages:
+            ameas = m.get("amea") or set()
+            if not ameas or len({a.split("-")[0] for a in ameas}) > MAX_PROJECTS_PER_MAIL:
+                continue
+            people = m["rcpt"] if m["direction"] == "OUTBOUND" else m["from"]
+            people = {a for a in people if a not in own and domain_of(a) not in own_domains}
+            if len(people) > MAX_PEOPLE_PER_MAIL:
+                continue
+            for a in people:
+                self.by_address.setdefault(a, set()).update(ameas)
+
+    def projects(self, target, project_ids):
+        """project_ids: Notion AMEA → page id. A bare AMEA in mail covers all its sub-projects."""
+        found = set()
+        for amea in self.by_address.get(target, ()):
+            if amea in project_ids:
+                found.add(project_ids[amea])
+            elif "-" not in amea:
+                found.update(pid for key, pid in project_ids.items() if key.split("-")[0] == amea)
+        return found
+
+
+def customer_fields(state, current_links, found_links, auto_state=True):
+    """Add project links (never remove manual ones). A linked candidate becomes 고객 unless 제외."""
+    links = set(current_links or ()) | set(found_links)
+    f = {"고객 프로젝트": sorted(links)}
+    if auto_state and found_links and state not in ("고객", "제외"):
+        f["상태"] = "고객"
+    return f
+
+
 # ----------------------------------------------------------------- unanswered
 def unanswered_index(rows):
     """'Unanswered Emails Auto' rows (dicts, unanswered_auto.HEADER) → address/@domain → summary."""
@@ -147,6 +199,8 @@ def desired_fields(state, mail, unanswered, auto_state=True):
 
 
 def _same(a, b, key):
+    if isinstance(a, list) or isinstance(b, list):
+        return sorted(a or []) == sorted(b or [])
     if key in ("마지막 발송", "마지막 수신"):  # Notion keeps minute precision
         return (a // 60000 if a else None) == (b // 60000 if b else None)
     if isinstance(a, (int, float)) or isinstance(b, (int, float)):
