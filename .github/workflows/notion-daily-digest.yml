@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Offline tests
-        run: python3 -m unittest automation/notion_targets/test_daily_digest.py
+        run: python3 -m unittest discover -s automation/notion_targets -p 'test_daily_digest.py'
       - name: Rewrite 오늘 할 일
         env:
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
