@@ -1,0 +1,152 @@
+"""Offline tests: ledger → per-target mail status → Notion row changes (no network, synthetic data)."""
+import datetime as dt
+import io
+import os
+import sys
+import types
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import target_logic as tl  # noqa: E402
+from test_notion_store import FakeNotion  # noqa: E402
+import notion_store as N  # noqa: E402
+
+OWN = "css@example.com"
+NOW = dt.datetime.now(tl.KST).replace(microsecond=0)
+
+
+def ago(days):
+    return (NOW - dt.timedelta(days=days)).isoformat()
+
+
+def row(mid, direction, days, frm, to, subject="Quote", cc="", table="CSS Git Ingest"):
+    r = dict.fromkeys(tl.LEDGER_HEAD, "")
+    r.update(canonical_key="imap:" + mid, source_table=table, message_id=mid, direction=direction,
+             received_at=ago(days), from_email=frm, recipient_to=to, cc=cc, subject=subject)
+    return [r[k] for k in tl.LEDGER_HEAD]
+
+
+LEDGER = [tl.LEDGER_HEAD,
+          row("<1>", "OUTBOUND", 20, OWN, "Kim <kim@lab.org>"),
+          row("<1>", "OUTBOUND", 20, OWN, "kim@lab.org", table="Legacy"),          # duplicate (legacy copy)
+          row("<2>", "INBOUND", 5, "kim@lab.org", OWN, "Re: Quote"),
+          row("<3>", "OUTBOUND", 10, OWN, "x@other.org", cc="lee@lab.org"),       # cc counts as sent
+          row("<4>", "INBOUND", 3, "park@new.org", OWN),                          # never sent to park
+          row("<5>", "INBOUND", 2, "jiin@example.com", OWN, cc="choi@client.org"),  # delegate → our outbound
+          row("<6>", "NOTE", 1, OWN, "kim@lab.org")]                              # ignored direction
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.idx = tl.MailIndex(tl.ledger_messages(LEDGER, ["jiin@example.com"]), {OWN})
+
+    def test_schema_guard(self):
+        with self.assertRaises(RuntimeError):
+            tl.ledger_messages([["wrong"]])
+
+    def test_reply_needed_after_customer_wrote_back(self):
+        s = self.idx.status("kim@lab.org")
+        self.assertEqual((s["status"], s["sent_count"], s["recv_count"], s["replied_after_send"]),
+                         ("reply_needed", 1, 1, True))
+
+    def test_cc_and_domain_targets(self):
+        self.assertEqual(self.idx.status("lee@lab.org")["status"], "sent")
+        d = self.idx.status("@lab.org")
+        self.assertEqual((d["sent_count"], d["recv_count"]), (2, 1))
+
+    def test_never_sent_and_delegate(self):
+        self.assertEqual(self.idx.status("park@new.org")["status"], "never_sent")
+        self.assertEqual(self.idx.status("choi@client.org")["sent_count"], 1)
+        self.assertEqual(self.idx.status(OWN)["sent_count"], 0)  # own address never a target match
+
+    def test_normalize_target(self):
+        self.assertEqual(tl.normalize_target(" Kim@Lab.org "), "kim@lab.org")
+        self.assertEqual(tl.normalize_target("lab.org"), "@lab.org")
+        self.assertIsNone(tl.normalize_target("홍길동"))
+
+
+class RowUpdateTests(unittest.TestCase):
+    def test_unanswered_summary(self):
+        idx = tl.unanswered_index([
+            {"waiting_days": "12일", "from_email": "kim@lab.org", "subject": "old"},
+            {"waiting_days": "3일", "from_email": "kim@lab.org", "subject": "new"},
+            {"waiting_days": "40일", "from_email": "kim@lab.org", "subject": "x", "exclude": "TRUE"}])
+        self.assertEqual(idx["kim@lab.org"], {"count": 2, "max_days": 12, "latest_subject": "new", "_min_days": 3})
+        self.assertEqual(idx["@lab.org"]["count"], 2)
+
+    def test_state_steps_up_only(self):
+        sent = {"status": "sent", "sent_count": 1, "recv_count": 0, "last_sent_ms": 1, "last_recv_ms": None,
+                "replied_after_send": False}
+        replied = dict(sent, status="reply_needed", replied_after_send=True)
+        self.assertEqual(tl.desired_fields("Target", sent, None)["상태"], "연락함")
+        self.assertEqual(tl.desired_fields("연락함", replied, None)["상태"], "회신함")
+        for state in ("후보", "회신함", "고객"):
+            self.assertNotIn("상태", tl.desired_fields(state, replied, None))
+        self.assertNotIn("상태", tl.desired_fields("Target", sent, None, auto_state=False))
+
+    def test_changes_ignore_equal_values(self):
+        cur = {"보낸 횟수": 2, "마지막 발송": 1797222360000, "미회신 최근 제목": None, "메일 상태": "보낸 적 있음"}
+        want = {"보낸 횟수": 2, "마지막 발송": 1797222365000, "미회신 최근 제목": "", "메일 상태": "답장 필요"}
+        self.assertEqual(tl.changes(cur, want), {"메일 상태": "답장 필요"})
+
+
+class EndToEndTests(unittest.TestCase):
+    """target_mail_status.main with fake Sheets modules and a fake Notion."""
+
+    def run_main(self, notion, argv=()):
+        fakes = {
+            "incremental_sync": types.SimpleNamespace(authorize=lambda: object()),
+            "canonical_mail_reader": types.SimpleNamespace(read_canonical_rows=lambda s: LEDGER),
+            "unanswered_auto": types.SimpleNamespace(OUTPUT="Unanswered Emails Auto", table=lambda s, tab, col, end: [
+                {"waiting_days": "5일", "from_email": "kim@lab.org", "subject": "Re: Quote"}]),
+        }
+        import target_mail_status as tms
+        env = {"NOTION_TOKEN": "t", "NOTION_PARENT_PAGE": "p", "CSS_QQ_MAIL_ADDRESS": OWN,
+               "NOTION_TARGET_DELEGATES": "jiin@example.com"}
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, fakes), mock.patch.dict(os.environ, env), \
+                mock.patch.object(tms, "Notion", lambda *a: notion), redirect_stdout(out):
+            self.assertEqual(tms.main(list(argv)), 0)
+        return out.getvalue()
+
+    def setUp(self):
+        self.n = FakeNotion()
+        self.n.setup(log=lambda *_: None)
+        self.n.upsert({"candidates": [{"email": "kim@lab.org", "state": "Target"},
+                                      {"email": "park@new.org", "state": "Target"},
+                                      {"email": "@lab.org", "state": "후보"},
+                                      {"email": "gone@lab.org", "state": "제외"}]}, log=lambda *_: None)
+
+    def fields(self, email):
+        return next(r["fields"] for r in self.n.records(N.T_CAND) if r["fields"]["이메일"] == email)
+
+    def test_writes_status_and_is_quiet_on_rerun(self):
+        log = self.run_main(self.n)
+        kim = self.fields("kim@lab.org")
+        self.assertEqual((kim["상태"], kim["메일 상태"], kim["보낸 횟수"], kim["미회신 건수"], kim["미회신 최근 제목"]),
+                         ("회신함", "답장 필요", 1, 1, "Re: Quote"))
+        self.assertEqual(self.fields("park@new.org")["상태"], "Target")
+        self.assertEqual(self.fields("@lab.org")["상태"], "후보")          # 후보 is never auto-promoted
+        self.assertIsNone(self.fields("gone@lab.org").get("메일 상태"))  # 제외 untouched
+        self.assertIn("rows_changed=3", log)
+        self.assertNotIn("kim@lab.org", log)                              # public logs: counts only
+        self.assertIn("rows_changed=0", self.run_main(self.n))
+
+    def test_dry_run_writes_nothing(self):
+        log = self.run_main(self.n, ["--dry-run"])
+        self.assertIn("DRY_RUN", log)
+        self.assertEqual(self.fields("kim@lab.org")["상태"], "Target")
+
+    def test_skips_without_notion_secrets(self):
+        import target_mail_status as tms
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"NOTION_TOKEN": "", "NOTION_PARENT_PAGE": ""}), redirect_stdout(out):
+            self.assertEqual(tms.main([]), 0)
+        self.assertIn("SKIPPED", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Notion 후보/Target DB ← QQ mail ledger: per-target mail status and unanswered summary.
+
+Reads (never writes) the private Google Sheet maintained by css_mail:
+  - 'Canonical Mail Ledger'   sent/received headers  → 보낸 적 있음 / 답장 필요, counts, last dates
+  - 'Unanswered Emails Auto'  advisory unanswered    → 미회신 건수 / 최장 대기 / 최근 제목
+Writes only the mail columns (and, unless disabled, the 상태 step-up) of the Notion
+'후보 Candidates' database, and only for rows whose values changed.
+
+Never sends mail or touches IMAP. Logs aggregate counts only (this repository is public).
+
+Env:
+  NOTION_TOKEN, NOTION_PARENT_PAGE    required (otherwise the run is skipped, exit 0)
+  GCP_SERVICE_ACCOUNT_JSON            Sheets read access (same as css_mail)
+  CSS_QQ_MAIL_ADDRESS                 own address, excluded from matching (optional)
+  NOTION_TARGET_DELEGATES             comma list of colleague addresses whose CC'd customer mail counts as ours (optional)
+  NOTION_TARGET_AUTO_STATE            'false' to disable Target→연락함→회신함 (default true)
+Args: --dry-run (compute, write nothing)   --setup (create/verify Notion databases only)
+"""
+import collections
+import datetime as dt
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "css_mail"))
+
+import target_logic as tl  # noqa: E402
+from notion_store import T_CAND, Notion, StoreError  # noqa: E402
+
+
+def env_list(name):
+    return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+
+def main(argv):
+    dry, setup_only = "--dry-run" in argv, "--setup" in argv
+    if not (os.environ.get("NOTION_TOKEN") and os.environ.get("NOTION_PARENT_PAGE")):
+        print("NOTION_TARGET_STATUS_SKIPPED reason=NOTION_TOKEN/NOTION_PARENT_PAGE not configured")
+        return 0
+    notion = Notion(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"])
+    created = []
+    notion.setup(log=lambda msg: created.append(msg))  # idempotent; adds missing columns
+    print(f"NOTION_SCHEMA_OK changes={sum(1 for m in created if '생성' in m or '추가' in m or '변경' in m)}")
+    if setup_only:
+        return 0
+
+    import canonical_mail_reader as canonical  # needs google-auth (css_mail)
+    import incremental_sync as src
+    import unanswered_auto as ua
+
+    session = src.authorize()
+    messages = tl.ledger_messages(canonical.read_canonical_rows(session), env_list("NOTION_TARGET_DELEGATES"))
+    if not messages:
+        raise RuntimeError("LEDGER_EMPTY; Notion left unchanged")
+    own = tl.addresses(os.environ.get("CSS_QQ_MAIL_ADDRESS", ""))
+    index = tl.MailIndex(messages, own)
+    try:
+        unanswered = tl.unanswered_index(ua.table(session, ua.OUTPUT, "U", 1600))
+    except Exception as e:  # tab missing/unreadable: keep previous unanswered values in Notion
+        print(f"UNANSWERED_READ_SKIPPED reason={type(e).__name__}")
+        unanswered = None
+
+    auto_state = os.environ.get("NOTION_TARGET_AUTO_STATE", "true").strip().lower() != "false"
+    now = tl.to_ms(dt.datetime.now(dt.timezone.utc))
+    updates, stats, moves = [], collections.Counter(), collections.Counter()
+    for rec in notion.records(T_CAND):
+        f = rec.get("fields") or {}
+        target = tl.normalize_target(f.get("이메일"))
+        state = str(f.get("상태") or "후보")
+        if not target or state == "제외":
+            stats["skipped"] += 1
+            continue
+        mail = index.status(target)
+        want = tl.desired_fields(state, mail, unanswered.get(target) if unanswered is not None else None, auto_state)
+        if unanswered is None:
+            for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목"):
+                want.pop(k)
+        diff = tl.changes(f, want)
+        stats[mail["status"]] += 1
+        if unanswered is not None and want["미회신 건수"]:
+            stats["with_unanswered"] += 1
+        if "상태" in diff:
+            moves[f"{state}->{diff['상태']}"] += 1
+        if diff:
+            diff["메일 갱신 시각"] = now
+            updates.append((rec["record_id"], diff))
+    if not dry:
+        notion.update(T_CAND, updates)
+    print("NOTION_TARGET_STATUS_" + ("DRY_RUN" if dry else "PASS"),
+          f"messages={len(messages)} rows_changed={len(updates)}",
+          " ".join(f"{k}={v}" for k, v in sorted(stats.items())),
+          ("state_moves=" + ",".join(f"{k}:{v}" for k, v in sorted(moves.items()))) if moves else "state_moves=0")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (StoreError, RuntimeError) as e:
+        print("NOTION_TARGET_STATUS_FAILED " + str(e).split(" — ")[0][:300], file=sys.stderr)
+        sys.exit(1)
