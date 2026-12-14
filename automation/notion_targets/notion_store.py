@@ -352,6 +352,9 @@ class Notion(TableBackend):
 
     # ---------- HTTP (초당 3회 제한에 맞춰 간격 유지)
     def _req(self, method, path, body=None, version=NOTION_VERSION, **params):
+        # An upstream timeout can hide a successful create. Re-read by identity on
+        # the next sync instead of retrying a non-idempotent POST in this run.
+        creating = method == "POST" and path in ("/pages", "/databases", "/views")
         q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         for attempt in range(5):
             wait = 0.35 - (time.time() - self._last)
@@ -368,7 +371,7 @@ class Notion(TableBackend):
                     return json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 raw = e.read().decode(errors="replace")
-                if e.code in (429, 502, 503) and attempt < 4:
+                if (e.code == 429 or (not creating and e.code in (502, 503))) and attempt < 4:
                     time.sleep(float(e.headers.get("Retry-After") or 2 ** attempt)); continue
                 try:
                     j = json.loads(raw)
@@ -380,7 +383,7 @@ class Notion(TableBackend):
                 msg = _HEX_ID.sub("<id>", f"Notion 오류 {e.code} ({path}): {j.get('message')}")  # 공개 로그에 ID 남기지 않음
                 raise StoreError(msg + hint)
             except urllib.error.URLError:
-                if attempt < 4:
+                if not creating and attempt < 4:
                     time.sleep(2 ** attempt); continue
                 raise
 

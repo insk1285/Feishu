@@ -1,0 +1,100 @@
+"""Synthetic Feishu and Notion records only."""
+import unittest
+
+import ongoing_plan as op
+
+KEY = "AMEA0000001-2"
+
+
+def board(key=KEY, **changes):
+    return {"Source Key": "PROJECT:" + key, "AMEA": key, "PM Source Coverage": "CURRENT_INPUT",
+            "Workflow Lane": "PRODUCTION_ACTIVE", "Quote Full Name": "Study",
+            "Institution": [{"text": "Lab"}], "Customer": "Contact", "Service": "mRNASeq",
+            "Current Stage": "QC", "Progress %": 0, **changes}
+
+
+def page(**fields):
+    return {"record_id": "row", "fields": {"AMEA No.": KEY, "Sync": True, **fields}}
+
+
+class OngoingPlanTests(unittest.TestCase):
+    def test_active_projection_and_repeat(self):
+        rows = [board(**{"USD": 1, "PO Evidence": "REPORT_STATEMENT_INFERRED",
+                         "PO sent": True, "Sample Pickup": "unverified", "Last Sync KST": "today"})]
+        creates, updates, stats = op.plan(rows, [])
+        self.assertEqual(creates, [{
+            "AMEA No.": KEY, "프로젝트명": "Study", "고객명": "Contact", "소속 기관": "Lab",
+            "Service": "mRNA-seq", "Sync": True, "진행 상황": "[Feishu] 진행 중 · QC · 0%",
+        }])
+        self.assertEqual((updates, stats["active"], stats["create"]), ([], 1, 1))
+        creates, updates, stats = op.plan(rows, [page(**creates[0])])
+        self.assertEqual((creates, updates, stats["unchanged"]), ([], [], 1))
+
+    def test_missing_and_ambiguous_fields(self):
+        for name, expected in [("Display", "Display"), ("", KEY)]:
+            row = board(**{"Quote Full Name": "", "Project Display Name": name,
+                           "Institution": "Lab, Lab", "Customer": "", "Service": "WGS + WES",
+                           "Progress %": "NaN", "Current Stage": "Sample\nQC"})
+            create = op.plan([row], [])[0][0]
+            self.assertEqual(create, {"AMEA No.": KEY, "Sync": True, "프로젝트명": expected,
+                                      "진행 상황": "[Feishu] 진행 중 · Sample QC"})
+        for option in op.SERVICES:
+            self.assertEqual(op.plan([board(Service=option)], [])[0][0]["Service"], option)
+
+    def test_invalid_stale_conflicting_and_duplicate_keys_are_skipped(self):
+        for fields, counter in [
+            ({"Source Key": "PROJECT:AMEA0000002"}, "invalid"), ({"AMEA": ""}, "invalid"),
+            ({"PM Source Coverage": "CARRYOVER_REVIEW"}, "stale"),
+            ({"PM Source Coverage": ""}, "stale"), ({"PM Data Check": "CONFLICT"}, "conflicts"),
+            ({"Workflow Lane": "UNKNOWN"}, "inactive"),
+        ]:
+            creates, updates, stats = op.plan([board(**fields)], [page()])
+            self.assertEqual((creates, updates, stats[counter]), ([], [], 1))
+        for source, target in [
+            ([board(), board()], []),
+            ([board(), board(**{"PM Source Coverage": "CARRYOVER_REVIEW"})], [page()]),
+            ([board(), board(**{"AMEA": "AMEA0000002"})], []),
+            ([board()], [page(), page()]),
+        ]:
+            creates, updates, stats = op.plan(source, target)
+            self.assertEqual((creates, updates, stats["duplicates"]), ([], [], 1))
+
+    def test_manual_notes_status_and_sync_control(self):
+        row = board(**{"Current Stage": "Sample Sent", "Progress %": "42.5%"})
+        old = page(**{"진행 상황": "  담당자 메모\n둘째 줄\n", "진행 상태": "PO received", "고객명": "Manual",
+                      "프로젝트명": "Name", "Service": "WES", "USD": 5, "Forecast": True})
+        changes = op.plan([row], [old])[1][0][1]
+        self.assertEqual(changes, {"소속 기관": "Lab", "진행 상황": "[Feishu] 진행 중 · Sample Sent · 42.5%\n  담당자 메모\n둘째 줄\n"})
+        old["fields"].update(changes)
+        row["Progress %"] = 85
+        self.assertEqual(op.plan([row], [old])[1], [
+            ("row", {"진행 상황": "[Feishu] 진행 중 · Sample Sent · 85%\n  담당자 메모\n둘째 줄\n"})])
+        for value in [False, None, "true"]:
+            old["fields"]["Sync"] = value
+            self.assertEqual(op.plan([row], [old])[2]["paused"], 1)
+        self.assertEqual(op.plan([], [old])[:2], ([], []))
+
+    def test_no_truncation_of_manual_note(self):
+        row = page(**{"진행 상황": "a" * 20000})
+        _, updates, stats = op.plan([board()], [row])
+        self.assertNotIn("진행 상황", updates[0][1])
+        self.assertEqual(stats["note_limit"], 1)
+
+    def test_stage_is_not_payment_and_inactive_rows_never_created(self):
+        direct = board(**{"Current Stage": "Sample Sent"})
+        self.assertEqual(op.plan([direct], [])[0][0]["진행 상태"], "Sample Sent")
+        paid = board(**{"Current Stage": "Payment completed", "Progress %": 100,
+                        "Payment Owner Scope": "MY_VERIFIED", "Payment State": "PAID_VERIFIED"})
+        for lane in ("PRODUCTION_ACTIVE", "PAYMENT_FOLLOWUP", "PAID_ARCHIVED"):
+            paid["Workflow Lane"] = lane
+            if lane != "PRODUCTION_ACTIVE":
+                self.assertEqual(op.plan([paid], [])[:2], ([], []))
+            fields = op.plan([paid], [page()])[1][0][1]
+            self.assertEqual(fields.get("진행 상태"), "Payment completed" if lane == "PAID_ARCHIVED" else None)
+        for changes in [{"Payment State": ""}, {"Payment Owner Scope": "OWNER_UNVERIFIED"}]:
+            fields = op.plan([paid | changes], [page()])[1][0][1]
+            self.assertNotIn("진행 상태", fields)
+
+
+if __name__ == "__main__":
+    unittest.main()

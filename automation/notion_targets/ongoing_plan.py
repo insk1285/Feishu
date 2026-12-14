@@ -1,0 +1,150 @@
+"""Pure Feishu → On-going Projects projection. No network or record logging."""
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from notion_store import text_of
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "feishu"))
+from project_data_checks import AMEA_RE, COVERAGE, CURRENT
+from project_settlement import ACTIVE, ARCHIVE, PAYMENT
+
+STATUSES = (
+    "Quot Issued", "PO received", "Sample Sent", "Date release",
+    "State Confirm", "Payment completed", "CSS만료",
+)
+SERVICES = (
+    "mRNA-seq", "Olink Reveal", "PMP", "Untar Metabolomics", "PML",
+    "Sample return", "Proteomics", "WGS", "WGS(PacBio)", "Iso-seq",
+    "Amplicon seq", "Total RNA-seq", "small RNA-seq", "Shotgun",
+    "Prepayment", "For payment", "Epigenomics", "RRBS", "WEA", "WES",
+)
+LANES = {ACTIVE: "진행 중", PAYMENT: "결제 확인", ARCHIVE: "보관"}
+PREFIX = "[Feishu] "
+
+
+def _cell(row, key):
+    return text_of(row.get(key)).strip()
+
+
+def _normalize(label):
+    return re.sub(r"[\s()-]+", "", label.casefold())
+
+
+_SERVICE = {_normalize(label): label for label in SERVICES}
+_SERVICE["untargetedmetabolomics"] = "Untar Metabolomics"
+
+
+def _details(row, key, lane):
+    name = (_cell(row, "Quote Full Name") or _cell(row, "Project Display Name")
+            or _cell(row, "Project") or key)
+    fields = {"프로젝트명": name, "고객명": _cell(row, "Customer"),
+              "Service": _SERVICE.get(_normalize(_cell(row, "Service")))}
+    org = _cell(row, "Institution")
+    if org and not re.search(r"[,\r\n]", org) and len(org) <= 100:
+        fields["소속 기관"] = org
+
+    # A stage, invoice or progress percentage cannot establish payment.
+    stage = _cell(row, "Current Stage")
+    if (lane == ARCHIVE and _cell(row, "Payment Owner Scope") == "MY_VERIFIED"
+            and _cell(row, "Payment State") in {"PAID_VERIFIED", "PAID_SOURCE_MATCHED"}):
+        fields["진행 상태"] = "Payment completed"
+    elif lane == ACTIVE:
+        for option in STATUSES:
+            if option != "Payment completed" and option.casefold() == stage.casefold():
+                fields["진행 상태"] = option
+                break
+    return {k: v for k, v in fields.items() if v}
+
+
+def _progress(row, lane, previous):
+    parts = [LANES[lane]]
+    stage = " ".join(_cell(row, "Current Stage").split())
+    if stage and stage.casefold() != "payment completed":
+        parts.append(stage)
+    try:
+        value = float(_cell(row, "Progress %").removesuffix("%"))
+    except ValueError:
+        value = None
+    if value is not None and 0 <= value <= 100:
+        parts.append(f"{value:g}%")
+    line = PREFIX + " · ".join(parts)
+    # Only the first line is owned. Preserve all other text, including spacing.
+    if previous.startswith(PREFIX):
+        _, separator, note = previous.partition("\n")
+        return line + separator + note
+    return line + ("\n" + previous if previous else "")
+
+
+def plan(board_rows, notion_rows):
+    """Return new fields, (page ID, changed fields) pairs and aggregate counts."""
+    stats = dict.fromkeys(("board", "active", "invalid", "conflicts", "duplicates",
+                           "stale", "inactive", "paused", "unchanged", "note_limit", "protected_note"), 0)
+    targets = defaultdict(list)
+    for record in notion_rows:
+        key = _cell(record.get("fields") or {}, "AMEA No.")
+        if key:
+            targets[key.upper()].append(record)
+
+    # Count both identity claims before filtering. A contradictory row must
+    # block either of its keys from being treated as an unambiguous match.
+    claims = Counter()
+    source = {}
+    for row in board_rows:
+        stats["board"] += 1
+        key = _cell(row, "AMEA")
+        raw = _cell(row, "Source Key")
+        claims.update({key.upper(), raw.removeprefix("PROJECT:").upper()} - {""})
+        if not AMEA_RE.fullmatch(key) or raw != "PROJECT:" + key:
+            stats["invalid"] += 1
+            continue
+        source[key] = row
+
+    creates, updates = [], []
+    for key, row in source.items():
+        if claims[key] != 1 or len(targets[key]) > 1:
+            stats["duplicates"] += 1
+            continue
+        if _cell(row, COVERAGE) != CURRENT:
+            stats["stale"] += 1
+            continue
+        if _cell(row, "PM Data Check") == "CONFLICT":
+            stats["conflicts"] += 1
+            continue
+        lane = _cell(row, "Workflow Lane")
+        if lane == ACTIVE:
+            stats["active"] += 1
+        elif lane not in LANES or not targets[key]:
+            stats["inactive"] += 1
+            continue
+
+        record = targets[key][0] if targets[key] else None
+        old = record["fields"] if record else {}
+        if record:
+            if not record.get("record_id") or _cell(old, "AMEA No.") != key:
+                stats["invalid"] += 1
+                continue
+            if old.get("Sync") is not True:
+                stats["paused"] += 1
+                continue
+
+        # Initialize missing details once. Never replace human selections.
+        changes = {k: v for k, v in _details(row, key, lane).items() if not _cell(old, k)}
+        previous = text_of(old.get("진행 상황"))
+        progress = _progress(row, lane, previous)
+        if record and record.get("protected_note"):
+            stats["protected_note"] += 1
+        elif len(progress) > 20000:  # notion_store._rt would truncate the manual note
+            stats["note_limit"] += 1
+        elif progress != previous:
+            changes["진행 상황"] = progress
+        if not record:
+            creates.append({"AMEA No.": key, "Sync": True, **changes})
+        elif changes:
+            updates.append((record["record_id"], changes))
+        else:
+            stats["unchanged"] += 1
+
+    stats.update(create=len(creates), update=len(updates))
+    return creates, updates, stats

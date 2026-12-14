@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Maintain the dedicated On-going Projects database. Feishu is read-only."""
+import argparse
+import os
+import re
+from urllib.parse import unquote
+
+import feishu_projects
+import notion_store as N
+from ongoing_plan import SERVICES, STATUSES, plan
+
+TITLE = "1. On-going Projects"
+# Column order and widths follow the template. Normalize its trailing space in Forecast.
+COLUMNS = {
+    "시작": ("date", 121), "AMEA No.": ("rich_text", 124), "프로젝트명": ("title", 738),
+    "진행 상태": ("select", 156), "Service": ("select", 121), "소속 기관": ("select", 100),
+    "고객명": ("rich_text", 124), "USD": ("number", 100), "PO received": ("date", 119),
+    "PO sent": ("checkbox", 94), "Sync": ("checkbox", 79), "Forecast": ("checkbox", 97),
+    "Sample Pickup": ("date", 149), "진행 상황": ("rich_text", 200),
+}
+QUICK = ("시작", "소속 기관", "PO received", "Service", "진행 상태", "Forecast")
+OPTIONS = {
+    "진행 상태": (STATUSES, "yellow brown default blue green red orange"),
+    "Service": (SERVICES, "blue red default pink purple yellow orange green gray brown "
+                          "yellow red yellow pink default pink orange brown orange red"),
+}
+
+
+def schema():
+    props = {name: {kind: {}} for name, (kind, _) in COLUMNS.items()}
+    for name, (labels, colors) in OPTIONS.items():
+        props[name]["select"]["options"] = [
+            {"name": label, "color": color} for label, color in zip(labels, colors.split(), strict=True)
+        ]
+    return props
+
+
+def views(props):
+    def pid(name):
+        return props[name]["id"]
+
+    return {
+        "표": {
+            "configuration": {"type": "table", "frozen_column_index": -1, "properties": [
+                {"property_id": pid(name), "visible": name != "Sample Pickup", "width": width}
+                for name, (_, width) in COLUMNS.items()
+            ]},
+            "quick_filters": {name: {} for name in QUICK},
+        },
+        "캘린더": {
+            "configuration": {"type": "calendar", "date_property_id": pid("Sample Pickup")},
+            "quick_filters": {"Sample Pickup": {"date": {"next_week": {}}}},
+        },
+    }
+
+
+class OngoingNotion(N.Notion):
+    """Never run setup() for the unrelated candidate, evidence or project databases."""
+
+    def __init__(self, token, parent_page):
+        super().__init__(token, parent_page)
+        self.types[TITLE] = {k: v[0] for k, v in COLUMNS.items()}
+        self.step = "parent"
+
+    def pages(self, path, query=False):
+        cursor = None
+        seen = set()
+        while True:
+            args = {"page_size": 100}
+            if cursor:
+                args["start_cursor"] = cursor
+            page = self._req("POST", path, args) if query else self._req("GET", path, **args)
+            yield from page["results"]
+            if not page["has_more"]:
+                return
+            cursor = page.get("next_cursor")
+            if not cursor or cursor in seen:
+                raise N.StoreError("pagination")
+            seen.add(cursor)
+
+    def prepare(self, apply):
+        ids = [b["id"] for b in self.pages(f"/blocks/{self.parent}/children")
+               if b.get("type") == "child_database" and b["child_database"]["title"] == TITLE]
+        if len(ids) > 1:
+            raise N.StoreError("duplicate database")
+        is_new = not ids
+        if is_new:
+            if not apply:
+                return False
+            self.step = "create_database"
+            created = self._req("POST", "/databases", {
+                "parent": {"type": "page_id", "page_id": self.parent},
+                "title": N._rt(TITLE), "icon": {"type": "emoji", "emoji": "✨"},
+                "is_inline": False, "properties": schema(),
+            })
+            ids.append(created["id"])
+        db = ids[0]
+        self._tables = {TITLE: db}
+        self.step = "validate_schema"
+        meta = self._req("GET", f"/databases/{db}")
+        props = meta["properties"]
+        if (meta.get("public_url") or meta.get("archived") or meta.get("in_trash")
+                or any(props.get(k, {}).get("type") != ty for k, (ty, _) in COLUMNS.items())):
+            raise N.StoreError("unexpected or public destination")
+        for name, (labels, _) in OPTIONS.items():
+            if not set(labels).issubset(o["name"] for o in props[name]["select"]["options"]):
+                raise N.StoreError("missing select options")
+        print(f"ONGOING_SCHEMA created={int(is_new)} columns={len(props)}")
+        self.ensure_views(db, props, apply, is_new)
+        return True
+
+    def ensure_views(self, db, props, apply, is_new):
+        self.step = "list_views"
+        sources = self._req("GET", f"/databases/{db}", version=N.DATA_SOURCE_VERSION)["data_sources"]
+        if len(sources) != 1:
+            raise N.StoreError("ambiguous source")
+        ds = sources[0]["id"]
+        existing = [self._req("GET", f"/views/{vid}", version=N.VIEWS_VERSION) for vid in self._views(db)]
+        missing = 0
+        columns = shortcuts = calendar_filter = 0
+        for name, spec in views(props).items():
+            kind = spec["configuration"]["type"]
+            found = [v for v in existing if v["name"] == name]
+            if len(found) > 1:
+                raise N.StoreError("duplicate view")
+            if found and not is_new:
+                view = found[0]
+            elif not apply:
+                missing += 1
+                continue
+            elif kind == "table" and len(existing) == 1 and existing[0]["type"] == "table" and (
+                    is_new or existing[0]["name"] in ("Default view", "기본 보기", "")):
+                self.step = "default_table"
+                view = self._req("PATCH", "/views/" + existing[0]["id"],
+                                 {"name": name, **spec}, version=N.VIEWS_VERSION)
+            else:
+                self.step = "create_" + kind
+                view = self._req("POST", "/views", {"name": name, "database_id": db,
+                                 "data_source_id": ds, "type": kind, **spec}, version=N.VIEWS_VERSION)
+            self.step = "check_" + kind
+            if not found or is_new:
+                view = self._req("GET", "/views/" + view["id"], version=N.VIEWS_VERSION)
+            config = view.get("configuration") or {}
+            if kind == "table":
+                columns = len(config.get("properties") or [])
+                shortcuts = len(view.get("quick_filters") or {})
+            else:
+                calendar_filter = int(bool(view.get("quick_filters") or view.get("filter")))
+            if (view["type"] != kind or view["name"] != name or view["data_source_id"] != ds
+                    or (kind == "calendar" and unquote(config.get("date_property_id", "")) !=
+                        unquote(props["Sample Pickup"]["id"]))):
+                raise N.StoreError("view mismatch")
+        print(f"ONGOING_VIEWS ready={2 - missing} missing={missing} columns={columns} "
+              f"quick_filters={shortcuts} calendar_filter={calendar_filter}")
+
+    def rows(self):
+        for pg in self.pages(f"/databases/{self.tid(TITLE)}/query", query=True):
+            if pg.get("archived") or pg.get("in_trash"):
+                continue
+            props = pg["properties"]
+            # Page queries can truncate rich text or lose formatting on a plain-text rewrite.
+            note = props["진행 상황"]["rich_text"]
+            protected = len(note) >= 25 or any(
+                r.get("type") != "text" or r.get("href") or
+                any(v and v != "default" for v in r.get("annotations", {}).values()) for r in note)
+            yield {"record_id": pg["id"], "protected_note": protected,
+                   "fields": {k: self._from_prop(props[k]) for k in COLUMNS}}
+
+
+def sync(notion, board, apply=False):
+    if not board:
+        raise N.StoreError("empty Feishu input")
+    notion.step = "parent"
+    exists = notion.prepare(apply)
+    notion.step = "read_projects"
+    rows = list(notion.rows()) if exists else []
+    creates, updates, stats = plan(board, rows)
+    print("ONGOING_PLAN", f"existing={len(rows)}", " ".join(f"{k}={v}" for k, v in stats.items()), flush=True)
+    if not apply:
+        return
+    notion.step = "create_projects"
+    new = notion.create(TITLE, creates)
+    notion.step = "update_projects"
+    notion.update(TITLE, updates)
+    notion.step = "verify_projects"
+    after = list(notion.rows())
+    index = {r["record_id"]: r["fields"] for r in after}
+    expected = [(r["record_id"], r["fields"]) for r in new] + updates
+    if any(any(index.get(rid, {}).get(k) != v for k, v in fields.items()) for rid, fields in expected):
+        raise N.StoreError("readback mismatch")
+    if len(new) != len(creates) or plan(board, after)[:2] != ([], []):
+        raise N.StoreError("pending changes")
+    print(f"ONGOING_READBACK rows={len(after)} verified={len(expected)} pending=0",
+          " ".join(f"{label}={sum(bool(row.get(field)) for row in index.values())}"
+                   for label, field in (("sync", "Sync"), ("progress", "진행 상황"),
+                                        ("status", "진행 상태"), ("service", "Service"))))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["plan", "apply"], default="plan")
+    args = parser.parse_args()
+    notion = None
+    try:
+        notion = OngoingNotion(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"])
+        notion.step = "read_feishu"
+        sync(notion, feishu_projects.read_board(), args.mode == "apply")
+    except Exception as exc:
+        # Notion HTTP messages can contain project data. Log only the stage and status.
+        match = re.match(r"Notion 오류 (\d{3}) ", str(exc))
+        print("ONGOING_FAILED", "step=" + (notion.step if notion else "config"),
+              "error=" + type(exc).__name__, "http=" + (match[1] if match else "-"))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

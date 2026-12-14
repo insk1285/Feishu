@@ -3,6 +3,8 @@ import re
 import sys
 import unittest
 import uuid
+import urllib.error
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -187,6 +189,18 @@ class NotionStoreTests(unittest.TestCase):
     def test_error_messages_hide_ids(self):
         self.assertEqual(N._HEX_ID.sub("<id>", "/blocks/436b22ddcef980ea9031ed03a24270cd/children 436b22dd-cef9-80ea-9031-ed03a24270cd"),
                          "/blocks/<id>/children <id>")
+
+    def test_unknown_post_result_does_not_duplicate_creates(self):
+        for path in ("/pages", "/databases", "/views"):
+            with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("timeout")) as call:
+                with self.assertRaises(urllib.error.URLError):
+                    N.Notion("test-token", PARENT)._req("POST", path, {})
+                self.assertEqual(call.call_count, 1)
+        with patch("time.sleep"), patch("urllib.request.urlopen",
+                                        side_effect=urllib.error.URLError("timeout")) as call:
+            with self.assertRaises(urllib.error.URLError):
+                N.Notion("test-token", PARENT)._req("POST", "/databases/dummy/query", {})
+            self.assertEqual(call.call_count, 5)
 
     def test_parent_page_id_from_url(self):
         self.assertEqual(N.norm_id("https://www.notion.so/x/Page-0123456789abcdef0123456789ABCDEF?pvs=4"),

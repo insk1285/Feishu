@@ -72,3 +72,33 @@ Feishu Project Progress Board 를 읽기 전용으로 읽어, AMEA 하나당 Not
 - 결제·금액 필드는 가져오지 않는다. 이름만으로 후보와 연결하지 않는다(PROJECT_DATA_CONTRACT).
 - 보드에서 사라진 행은 지우지 않는다.
 - 로그에는 건수만 남긴다: `FEISHU_PROJECTS_PASS board= create= update= unchanged=`
+
+## 1. On-going Projects
+
+**Notion On-going Projects**는 기존 `TaehoonServer` 환경의 `NOTION_TOKEN`, `NOTION_PARENT_PAGE`,
+`FEISHU_APP_ID`, `FEISHU_APP_SECRET`을 사용한다. 부모 페이지 바로 아래에 같은 이름의 전체 페이지
+DB 한 개를 관리한다. 기존 후보·근거·프로젝트 DB와 Feishu 원본은 이 작업에서 수정하지 않는다.
+공개 예시에서는 양식만 가져왔다. 고객 정보는 Notion에서만 확인하며 로그에는 건수만 남긴다.
+
+- **표**는 시작, AMEA No., 프로젝트명, 진행 상태, Service, 소속 기관, 고객명, USD, PO received,
+  PO sent, Sync, Forecast, 진행 상황을 표시한다. 시작·소속 기관·PO received·Service·진행 상태·Forecast로
+  빠르게 필터링할 수 있다. 원본의 Forecast 뒤 공백은 제거했다.
+- **캘린더**는 표에서 숨긴 `Sample Pickup` 기준으로 앞으로 한 주를 표시한다.
+  프로젝트 페이지에서 픽업 날짜를 입력한다. 표 하단 집계가 필요하면 Notion에서 프로젝트명은 개수,
+  USD는 합계, PO received는 날짜 범위를 선택한다. 보기 API는 표 하단 계산 설정을 지원하지 않는다.
+- **신규 등록**은 Project Progress Board의 `CURRENT_INPUT` 중 `PRODUCTION_ACTIVE`만 대상으로 한다.
+  AMEA와 `PROJECT:<AMEA>`가 일치해야 한다. 중복, 키 오류, 연결 충돌, 이전 원본 보존 행은 건너뛴다.
+  조직 선택지는 Feishu 값으로 채우며 서비스는 양식의 옵션과 명확히 일치할 때만 채운다.
+- **갱신**은 `Sync`가 켜진 행에 한한다. 새 행에는 자동으로 켠다. 프로젝트명·소속 기관·고객명·Service·
+  진행 상태는 빈칸만 채운다. 상태는 원본 공정과 직접 일치할 때만 선택하고, 결제 완료는 담당 및 수납
+  검증까지 마친 보관 건에만 적용한다. `진행 상황`의 첫 줄 `[Feishu]`에는 현재 단계와 진행률을 표시한다.
+  아래 메모는 보존하며 서식·링크가 있거나 긴 메모는 자동 편집하지 않는다. 기존 행이 결제 확인·보관으로
+  이동하면 첫 줄에 표시하며, 원본에서 사라져도 삭제하지 않는다.
+- **수동 관리** 항목은 시작, USD, PO received, PO sent, Forecast, Sample Pickup이다.
+  확실한 근거가 없는 값은 추정하지 않는다. 원본 갱신을 멈추려면 해당 행의 `Sync`를 끈다.
+
+`main`에서 **Feishu Sources Payment Online Monthly Unified** 또는 **Notion Target Mail Status**가
+성공하면 자동 실행된다. Actions → **Notion On-going Projects** → Run workflow에서
+`plan`으로 변경 예정 건수만 보거나 `apply`로 반영하고 재조회할 수 있다. 같은 이름의 DB가 여러 개이거나
+공개 DB, 속성 타입 불일치가 발견되면 쓰기를 중단한다. 생성 요청의 응답이 유실되면 다음 실행에서
+AMEA를 다시 대조한다. 정상 반영 후 `ONGOING_READBACK`의 `pending=0`을 확인한다.
