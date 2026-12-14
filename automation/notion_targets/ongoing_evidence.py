@@ -27,7 +27,7 @@ UPLOADED = re.compile(
     rf"|\b(?:has|have)\s+(?:successfully\s+)?uploaded\s+(?:(?:a|the|your)\s+)?{ORDER}"
     rf"|{ORDER}\s+upload\s+(?:completed|successful|succeeded)\b", re.I)
 UPLOAD_NOTICE = re.compile(rf"{ORDER}\s+upload\s+(?:notification|notice)\b", re.I)
-NEW_ORDER = re.compile(rf"\bnew\s+(?:electronic\s+)?{ORDER}", re.I)
+NEW_ORDER = re.compile(rf"\bnew[\s:：-]+(?:electronic\s+)?{ORDER}", re.I)
 ORDER_ACTION = re.compile(
     rf"\b(?:need|send|submit|provide|create|awaiting|waiting\s+for|require|upload)\s+(?:a\s+)?new\s+{ORDER}"
     rf"|{ORDER}\s+(?:is\s+)?(?:needed|required|missing|not\s+uploaded|has\s+not\s+been\s+uploaded)\b",
@@ -116,7 +116,9 @@ def po_notice(subject, body, key):
         return "reminder"
     if ORDER_ACTION.search(combined):
         return "request"
-    if not UNCERTAIN.search(subject):
+    # "Contract No." is an identifier label rather than a negation.
+    title = re.sub(r"\b(?:contract|project|quotation|po)\s+no[.:：]", "", subject, flags=re.I)
+    if not UNCERTAIN.search(title):
         if UPLOADED.search(subject) or UPLOAD_NOTICE.search(subject):
             return "uploaded"
         # The CRM sends a new-order notification on registration. A request
@@ -137,6 +139,17 @@ def po_notice(subject, body, key):
     if po_body.REQUEST.search(combined):
         return "request"
     return "other"
+
+
+def notice_category(subject):
+    """Group CRM titles without logging customer-specific subject text."""
+    if re.search(r"\bremind\w*\b", subject, re.I):
+        return "payment_reminder" if re.search(r"\bpayment\b", subject, re.I) else "reminder"
+    if NEW_ORDER.search(subject):
+        return "new_order"
+    if re.search(r"\bnew\b", subject, re.I):
+        return "new_event"
+    return "other_event"
 
 
 def report_po(events, starts):
@@ -164,6 +177,8 @@ def report_po(events, starts):
 def mail_facts(owner, jiin, projects, now):
     """Original owner Contract Ready establishes scope. Jiin provides PO evidence only."""
     starts, receipts, notices, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
+    titles = defaultdict(list)
+    signals = defaultdict(Counter)
     counts = Counter()
     for rows, shared in ((owner, False), (jiin, True)):
         for row in rows:
@@ -188,13 +203,21 @@ def mail_facts(owner, jiin, projects, now):
                 kind = po_notice(subject, body, key)
                 if kind:
                     notices[key].append((when, kind))
-                    counts[po_body.body_signal(body)] += 1
-                    for label in ("upload", "remind", "new", "sign", "received", "created", "generated",
-                                  "completed", "released", "issued", "sent", "accept", "ready", "notice",
-                                  "updated", "modified", "changed", "valid", "pending", "process", "success",
-                                  "reject", "order", "download", "expired", "payment", "provide", "required"):
-                        if re.search(r"\b" + label + r"\w*", subject, re.I):
-                            counts["TITLE_" + label.upper()] += 1
+                    category = notice_category(subject)
+                    titles[key].append((when, category))
+                    signals[category][kind] += 1
+                    for label in ("new", "task", "contract", "application", "submission", "file", "document",
+                                  "message", "action", "receive", "sales", "project", "customer", "information",
+                                  "record", "request", "no", "please", "need", "system", "required", "approval",
+                                  "assign", "dispatch", "generate", "finish", "invoice", "change", "result",
+                                  "status", "arriv", "return", "e-mail", "mail", "to-do", "delivery"):
+                        if re.search(r"\b" + label + r"\w*\b", subject, re.I):
+                            signals[category]["title_" + label] += 1
+                    for label in ("sign", "submit", "approve", "review", "click", "received", "send", "attach",
+                                  "collect", "provide", "create", "check", "verify", "confirm", "pending",
+                                  "download", "complete", "view", "available", "new", "process", "upload"):
+                        if re.search(r"\b" + label + r"\w*\b", body, re.I):
+                            signals[category]["body_" + label] += 1
             if po_body.PO_TOKEN.search(subject):
                 counts["jiin_po" if shared else "owner_po"] += 1
             if UNCERTAIN.search(subject):
@@ -222,10 +245,11 @@ def mail_facts(owner, jiin, projects, now):
         if len(pickups[key]) == 1 and min(pickups[key]) >= day:
             fields["Sample Pickup"] = min(pickups[key]).isoformat()
         result[key] = fields
-    report_po(notices, starts)
+    report_po(titles, starts)
+    for category, totals in sorted(signals.items()):
+        print("ONGOING_PO_SIGNALS", category, *[f"{k}={v}" for k, v in sorted(totals.items())])
     print("ONGOING_MAIL", f"contracts={len(starts)}", f"jiin_matched={counts['jiin_matched']}",
           f"jiin_po={counts['jiin_po']}", f"owner_po={counts['owner_po']}")
-    print("ONGOING_JIIN_PO", *[f"{k}={v}" for k, v in sorted(counts.items()) if k.isupper()])
     return result
 
 
@@ -237,9 +261,11 @@ def read_evidence(token, board):
         return {}
     tables = list(pages(API + "/tables", token))
 
-    def records(name, columns):
+    def records(name, columns, condition=None):
         path = po.find_source(token, API, tables, name)
         query = {"page_size": 500, "field_names": json.dumps(columns, ensure_ascii=False)}
+        if condition:
+            query["filter"] = condition
         return pages(path + "/records", token, query)
 
     mail = ["Mail Key", "Received At", "Direction", "From", "Subject", "In Reply To"]
@@ -247,7 +273,12 @@ def read_evidence(token, board):
     total = jiin_crm_source_audit.summarize(shared)
     print(f"ONGOING_JIIN verified_rows={total}", flush=True)
     now = datetime.now(KST)
-    owner = (r["fields"] for r in records(OWNER_MAIL, mail))
+    # Limit the large QQ inbox to subjects containing a candidate project number.
+    # The full, case-insensitive AMEA match and source checks still run locally.
+    numbers = sorted({key.removeprefix("AMEA").split("-")[0] for key in projects})
+    terms = [f'CurrentValue.[Subject].contains("{number}")' for number in numbers]
+    condition = "OR(" + ",".join(terms) + ")" if len(terms) > 1 else terms[0]
+    owner = (r["fields"] for r in records(OWNER_MAIL, mail, condition if len(condition) < 2000 else None))
     evidence = mail_facts(owner, (r["fields"] for r in shared), projects, now)
     fields = ["Source Key", review.AMEA_FIELD, review.VERSION_FIELD, "SFDC Record ID", "Quote Name",
               review.REPORT_NAME_FIELD, "Approval KST", "Quote Status", "Approved AND Active",
