@@ -3,6 +3,7 @@
 import argparse
 import os
 import re
+import time
 from urllib.parse import unquote
 
 import feishu_projects
@@ -183,17 +184,30 @@ def sync(notion, board, apply=False):
     notion.step = "update_projects"
     notion.update(TITLE, updates)
     notion.step = "verify_projects"
-    after = list(notion.rows())
-    index = {r["record_id"]: r["fields"] for r in after}
     expected = [(r["record_id"], r["fields"]) for r in new] + updates
-    if any(any(index.get(rid, {}).get(k) != v for k, v in fields.items()) for rid, fields in expected):
+    if len(new) != len(creates):
+        raise N.StoreError("missing create response")
+    # The query index may lag a successful write. Retry the read only, never the write.
+    for delay in (0, 1, 2, 4):
+        if delay:
+            time.sleep(delay)
+        after = list(notion.rows())
+        index = {r["record_id"]: r["fields"] for r in after}
+        missing = sum(rid not in index for rid, _ in expected)
+        different = sum(any(index[rid].get(k) != v for k, v in fields.items())
+                        for rid, fields in expected if rid in index)
+        add, edit, _ = plan(board, after)
+        if not (missing or different or add or edit):
+            break
+        print(f"ONGOING_READBACK missing={missing} different={different} pending={len(add) + len(edit)}")
+    else:
         raise N.StoreError("readback mismatch")
-    if len(new) != len(creates) or plan(board, after)[:2] != ([], []):
-        raise N.StoreError("pending changes")
     print(f"ONGOING_READBACK rows={len(after)} verified={len(expected)} pending=0",
           " ".join(f"{label}={sum(bool(row.get(field)) for row in index.values())}"
                    for label, field in (("sync", "Sync"), ("progress", "진행 상황"),
-                                        ("status", "진행 상태"), ("service", "Service"))))
+                                        ("status", "진행 상태"), ("service", "Service"),
+                                        ("title", "프로젝트명"), ("key", "AMEA No."),
+                                        ("org", "소속 기관"), ("customer", "고객명"))))
 
 
 def main():

@@ -2,6 +2,7 @@
 import io
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import patch
 from urllib.parse import unquote
 
 import ongoing_projects as op
@@ -130,8 +131,19 @@ class TrackerTests(unittest.TestCase):
             op.sync(n, [board()], apply=True)
         self.assertEqual(n.writes, [])
 
-    def test_missing_readback_is_not_success(self):
+    def test_delayed_index_only_retries_reads(self):
+        self.n.hide_rows = True
+        with patch("ongoing_projects.time.sleep", side_effect=lambda _: setattr(self.n, "hide_rows", False)):
+            op.sync(self.n, [board()], apply=True)
+        self.assertIn("missing=1", self.log.getvalue())
+        self.assertIn("verified=1 pending=0", self.log.getvalue())
+        self.assertEqual(self.n.writes.count(("POST", "/pages")), 1)
+
+    @patch("ongoing_projects.time.sleep")
+    def test_missing_readback_is_not_success(self, sleep):
         self.n.hide_rows = True
         with self.assertRaisesRegex(StoreError, "readback"):
             op.sync(self.n, [board()], apply=True)
         self.assertNotIn("pending=0", self.log.getvalue())
+        self.assertEqual(sleep.call_count, 3)
+        self.assertEqual(self.n.writes.count(("POST", "/pages")), 1)

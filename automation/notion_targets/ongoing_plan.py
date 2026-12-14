@@ -33,7 +33,20 @@ def _normalize(label):
 
 
 _SERVICE = {_normalize(label): label for label in SERVICES}
-_SERVICE["untargetedmetabolomics"] = "Untar Metabolomics"
+_SERVICE.update({
+    "untargetedmetabolomics": "Untar Metabolomics", "wholegenomesequencing": "WGS",
+    "wholeexomesequencing": "WES", "pacbiowgs": "WGS(PacBio)", "mrnasequencing": "mRNA-seq",
+    "totalrnasequencing": "Total RNA-seq", "smallrnasequencing": "small RNA-seq",
+    "ampliconsequencing": "Amplicon seq",
+})
+_STAGE = {label.casefold(): label for label in STATUSES if label != "Payment completed"}
+_STAGE.update({
+    "quote issued": "Quot Issued", "quotation issued": "Quot Issued",
+    "purchase order received": "PO received", "sample received": "Sample Sent",
+    "samples received": "Sample Sent", "sample shipped": "Sample Sent",
+    "data released": "Date release", "data delivered": "Date release",
+    "statement confirmed": "State Confirm", "css expired": "CSS만료",
+})
 
 
 def _details(row, key, lane):
@@ -50,11 +63,14 @@ def _details(row, key, lane):
     if (lane == ARCHIVE and _cell(row, "Payment Owner Scope") == "MY_VERIFIED"
             and _cell(row, "Payment State") in {"PAID_VERIFIED", "PAID_SOURCE_MATCHED"}):
         fields["진행 상태"] = "Payment completed"
-    elif lane == ACTIVE:
-        for option in STATUSES:
-            if option != "Payment completed" and option.casefold() == stage.casefold():
-                fields["진행 상태"] = option
-                break
+    elif lane in (ACTIVE, PAYMENT):
+        # The template tracks commercial milestones. Keep lab stages verbatim
+        # in the progress line, and never infer release from a ready report.
+        status = _STAGE.get(stage.casefold())
+        if (stage.casefold() == "sample qc" and _cell(row, "PM Status Check") == "STAGE_REPORTED"):
+            status = "Sample Sent"
+        if status:
+            fields["진행 상태"] = status
     return {k: v for k, v in fields.items() if v}
 
 

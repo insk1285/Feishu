@@ -74,6 +74,21 @@ class OngoingPlanTests(unittest.TestCase):
             self.assertEqual(op.plan([row], [old])[2]["paused"], 1)
         self.assertEqual(op.plan([], [old])[:2], ([], []))
 
+    def test_explicit_milestones_only(self):
+        for stage, expected in [
+            ("Quote issued", "Quot Issued"), ("Sample Received", "Sample Sent"),
+            ("Sample QC", "Sample Sent"), ("Data released", "Date release"),
+            ("Statement confirmed", "State Confirm"), ("Sample QC Failed", None),
+            ("Waiting PO/Payment", None), ("Report Ready", None), ("Sequencing", None),
+        ]:
+            row = board(**{"Current Stage": stage, "PM Status Check": "STAGE_REPORTED",
+                           "Service": "Whole Genome Sequencing"})
+            fields = op.plan([row], [])[0][0]
+            self.assertEqual(fields.get("진행 상태"), expected)
+            self.assertEqual(fields["Service"], "WGS")
+        mixed = board(**{"Current Stage": "Sample QC", "PM Status Check": "MIXED_X_STAGES"})
+        self.assertNotIn("진행 상태", op.plan([mixed], [])[0][0])
+
     def test_no_truncation_of_manual_note(self):
         row = page(**{"진행 상황": "a" * 20000})
         _, updates, stats = op.plan([board()], [row])
