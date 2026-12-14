@@ -99,6 +99,9 @@ def main(argv):
         want.update(tl.customer_fields(want.get("상태", state), f.get("고객 프로젝트"), found, auto_state, orders))
         if want.get("상태") == state:
             want.pop("상태")
+        if not f.get("지역") and (region := tl.region_of(f.get("기관"))):
+            want["지역"] = region  # only fills blanks; a typed region is never replaced
+            stats["region_filled"] += 1
         diff = tl.changes(f, want)
         stats[mail["status"]] += 1
         if unanswered is not None and want["미회신 건수"]:
