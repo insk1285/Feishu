@@ -118,6 +118,17 @@ class Plan(unittest.TestCase):
         updates2, _, _, _ = pl.plan(dash, timeline, notices2, m2, NOW)
         self.assertEqual(updates2[0]["current_stage"], "Library preparation")
 
+    def test_older_notice_lifts_a_misfiled_server_stage(self):
+        pid = "AMEA2026100003"
+        dash = [dash_row(pid, stage="SIF received")]
+        timeline = [tl_row(pid, "2026-10-20T10:00:00+09:00", "SIF received")]
+        notices, mentions = self.notices(("\u200bSIF Approved - Korea-A-B-Lee-" + pid, "2026-10-20T10:00:00+09:00",
+                                          "css@novogene-amea.com"))
+        updates, new, tl, _ = pl.plan(dash, timeline, notices, mentions, NOW)
+        self.assertEqual((new, tl), ([], []))
+        self.assertEqual(updates[0]["current_stage"], "SIF approved")
+        self.assertEqual(updates[0]["institution"], "Server Inst")
+
     def test_untouched_server_row_and_idempotent_rerun(self):
         pid = "AMEA2026100002"
         dash = [dash_row(pid)]

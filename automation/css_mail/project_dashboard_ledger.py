@@ -328,11 +328,18 @@ def plan(dash, timeline, notices, mentions, now, mine=None):
             continue
         reached = [e for e in events if e["stage"] != "Unclassified"]
         top = max(reached, key=lambda e: STAGES.get(e["stage"], (0, 0))[0])["stage"] if reached else "Unclassified"
+        # Every ledger notice counts for the stage, also ones older than the server's last
+        # row: the server filed many 'SIF Approved' mails as 'SIF received'.
+        order = lambda st: STAGES.get(st, (0, 0))[0]  # noqa: E731
+        heard = max((n["stage"] for n in by_notice.get(pid, []) if n["stage"] != "Unclassified"),
+                    key=order, default="Unclassified")
+        if order(heard) > order(top):
+            top = heard
         last = events[-1]
         days = round((now - last["at"]).total_seconds() / 86400, 1)
         received = [e["at"] for e in events if e["stage"] in ("Sample received", "Sample QC review")]
         if row and not row["latest_uid"].startswith(OWN):
-            if not added:
+            if not added and order(heard) <= order(row["current_stage"]):
                 continue  # server row, nothing newer: leave it untouched
             old_order = STAGES.get(row["current_stage"], (0, 0))[0]
             if STAGES.get(top, (0, 0))[0] < old_order:
