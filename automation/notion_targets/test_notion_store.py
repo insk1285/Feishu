@@ -123,9 +123,10 @@ class NotionStoreTests(unittest.TestCase):
             log=lambda *_: None)
         self.assertEqual((s2["new"], s2["merged"], s2["evidence"]), (0, 1, 1))
         a = next(c for c in n.candidates() if c["email"] == "a@x.org")
-        n.upsert({"candidates": [{"email": "a@x.org", "region": "경남", "verify": "검증 대기"}]}, log=lambda *_: None)
+        n.upsert({"candidates": [{"email": "a@x.org", "region": "경남", "verify": "검증 대기", "priority": "A"}]},
+                 log=lambda *_: None)
         a2 = next(c for c in n.candidates() if c["email"] == "a@x.org")
-        self.assertEqual((a2["region"], a2["verify"]), ("경남", "검증 대기"))
+        self.assertEqual((a2["region"], a2["verify"], a2["priority"]), ("경남", "검증 대기", "A"))
         self.assertEqual((a["services"], a["org"], a["state"]), (["Olink", "NGS"], "X", "후보"))
         self.assertEqual(len(n.records(N.T_EVID)), 2)
         self.assertEqual({r["fields"]["프로젝트명"] for r in n.records(N.T_PROJ)}, {"P1", "P2"})
@@ -160,8 +161,9 @@ class NotionStoreTests(unittest.TestCase):
                 ty = props[f["property"]]["type"]
                 self.assertIn(ty, f)
                 if ty in ("select", "multi_select"):
-                    val = f[ty].get("equals") or f[ty].get("contains")
-                    self.assertIn(val, [o["name"] for o in props[f["property"]][ty]["options"]])
+                    val = f[ty].get("equals") or f[ty].get("contains") or f[ty].get("does_not_equal")
+                    if val is not None:
+                        self.assertIn(val, [o["name"] for o in props[f["property"]][ty]["options"]])
         for v in n.views.values():
             props = n.dbs[v["database_id"]]["props"]
             self.assertIn(v["name"], [x[0] for x in N.VIEWS[db_title[v["database_id"]]]])

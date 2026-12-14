@@ -19,6 +19,7 @@ MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "
 SOURCE_TYPES = ["논문", "프로젝트 결과", "학회", "웹", "기타"]
 FOUND_BY = ["Claude", "수동"]
 VERIFY_STATES = ["검증 대기", "검증 완료", "보류", "제외"]   # 소속·이메일 확인 여부
+PRIORITIES = ["A+", "A", "B", "C"]
 
 
 class StoreError(RuntimeError):
@@ -98,6 +99,7 @@ class TableBackend:
             "email": text_of(f.get("이메일")).strip().lower(),
             "name": text_of(f.get("이름")), "org": text_of(f.get("기관")), "country": text_of(f.get("국가")),
             "region": text_of(f.get("지역")), "verify": text_of(f.get("검증 상태")),
+            "priority": text_of(f.get("우선순위")),
             "memo": text_of(f.get("메모")), "owner": text_of(f.get("담당자")),
             "services": sv if isinstance(sv, list) else [sv],
             "state": text_of(f.get("상태")) or "후보",
@@ -154,7 +156,7 @@ class TableBackend:
                 if merged != svc:
                     f["서비스"] = merged
                 for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가"), ("region", "지역"),
-                                 ("verify", "검증 상태")):
+                                 ("verify", "검증 상태"), ("priority", "우선순위")):
                     if c.get(key) and not text_of(old.get(col)):
                         f[col] = c[key]
                 if f:
@@ -163,7 +165,7 @@ class TableBackend:
             elif e not in new_keys:
                 f = {"이메일": e, "상태": c.get("state") or "후보", "발견일": now}
                 for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가"), ("memo", "메모"), ("owner", "담당자"),
-                                 ("region", "지역"), ("verify", "검증 상태")):
+                                 ("region", "지역"), ("verify", "검증 상태"), ("priority", "우선순위")):
                     if c.get(key):
                         f[col] = c[key]
                 if c.get("services"):
@@ -229,7 +231,7 @@ SCHEMA = {
     T_CAND: [
         ("이메일", "title", None), ("이름", "rich_text", None), ("기관", "rich_text", None),
         ("국가", "rich_text", None), ("지역", "rich_text", None), ("서비스", "multi_select", SERVICES),
-        ("상태", "select", STATES), ("검증 상태", "select", VERIFY_STATES),
+        ("상태", "select", STATES), ("검증 상태", "select", VERIFY_STATES), ("우선순위", "select", PRIORITIES),
         ("담당자", "rich_text", None), ("발견일", "date", None), ("메모", "rich_text", None),
         ("수신거부", "checkbox", None), ("메일 상태", "select", list(MAIL_STATUS.values())),
         ("보낸 횟수", "number", None), ("받은 횟수", "number", None),
@@ -265,6 +267,12 @@ def _service_targets(svc):
     return {"and": [{"property": "서비스", "multi_select": {"contains": svc}}, _state_in(ACTIVE_STATES)]}
 
 
+def _priority_never_sent(prios):
+    return {"and": [{"or": [{"property": "우선순위", "select": {"equals": p}} for p in prios]},
+                    {"property": "메일 상태", "select": {"equals": MAIL_STATUS["never_sent"]}},
+                    {"property": "상태", "select": {"does_not_equal": "제외"}}]}
+
+
 # 보기(View): (이름, 필터, 정렬). 같은 이름의 보기가 이미 있으면 건드리지 않음.
 VIEWS = {
     T_CAND: [
@@ -283,6 +291,13 @@ VIEWS = {
          [{"property": "마지막 수신", "direction": "descending"}]),
         ("미회신 있음", {"property": "미회신 건수", "number": {"greater_than": 0}},
          [{"property": "미회신 최장 대기(일)", "direction": "descending"}]),
+        ("우선순위 A · 보낸 적 없음", _priority_never_sent(["A+", "A"]), [{"property": "기관", "direction": "ascending"}]),
+        ("우선순위 B · 보낸 적 없음", _priority_never_sent(["B"]), [{"property": "기관", "direction": "ascending"}]),
+        ("우선순위 A · 연락 이력 있음", {"and": [
+            {"or": [{"property": "우선순위", "select": {"equals": p}} for p in ("A+", "A")]},
+            {"property": "메일 상태", "select": {"does_not_equal": MAIL_STATUS["never_sent"]}},
+            {"property": "메일 상태", "select": {"is_not_empty": True}}]},
+         [{"property": "마지막 발송", "direction": "descending"}]),
     ],
     T_PROJ: [
         (f"{svc} 프로젝트", {"property": "서비스", "multi_select": {"contains": svc}},
