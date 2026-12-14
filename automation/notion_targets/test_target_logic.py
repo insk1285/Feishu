@@ -22,10 +22,11 @@ def ago(days):
     return (NOW - dt.timedelta(days=days)).isoformat()
 
 
-def row(mid, direction, days, frm, to, subject="Quote", cc="", table="CSS Git Ingest", amea=""):
+def row(mid, direction, days, frm, to, subject="Quote", cc="", table="CSS Git Ingest", amea="", h="", sam=""):
     r = dict.fromkeys(tl.LEDGER_HEAD, "")
     r.update(canonical_key="imap:" + mid, source_table=table, message_id=mid, direction=direction,
-             received_at=ago(days), from_email=frm, recipient_to=to, cc=cc, subject=subject, amea_numbers=amea)
+             received_at=ago(days), from_email=frm, recipient_to=to, cc=cc, subject=subject, amea_numbers=amea,
+             h_project_numbers=h, sam_numbers=sam)
     return [r[k] for k in tl.LEDGER_HEAD]
 
 
@@ -132,11 +133,27 @@ class CustomerLinkTests(unittest.TestCase):
         sub = self.index(row("<e>", "OUTBOUND", 5, OWN, "kim@lab.org", amea="AMEA0000001-2"))
         self.assertEqual(sub.projects("kim@lab.org", self.P), {"p2"})
 
+    def test_production_numbers_mark_past_customers(self):
+        idx = self.index(
+            row("<p1>", "OUTBOUND", 900, OWN, "old@lab.org", subject="Re: Sample QC results- SAM20240910022 - H209SC24090660"),
+            row("<p2>", "INBOUND", 800, "old@lab.org", OWN, h="H209SC24110001", sam="SAM20241101001"),
+            row("<p3>", "OUTBOUND", 10, OWN, "quote@lab.org", subject="Quotation AMEA2026000001"),   # quote only
+            row("<p4>", "OUTBOUND", 9, OWN, "stmt@lab.org", h="H209SC1000001;H209SC1000002;H209SC1000003;H209SC1000004"),
+        )
+        count, first = idx.order_summary("old@lab.org")
+        self.assertEqual(count, 2)                                   # two H numbers; SAM not double-counted
+        self.assertEqual(first, tl.to_ms(tl.when(ago(900))))
+        self.assertEqual(idx.order_summary("quote@lab.org"), (0, None))
+        self.assertEqual(idx.order_summary("stmt@lab.org"), (0, None))  # statement listing many projects
+        self.assertEqual(tl.customer_fields("Target", [], set(), orders=(2, 5))["상태"], "고객")
+        self.assertNotIn("상태", tl.customer_fields("Target", [], set(), orders=(0, None)))
+
     def test_customer_fields_keep_manual_links_and_respect_exclusion(self):
-        self.assertEqual(tl.customer_fields("후보", ["m"], {"p1"}), {"고객 프로젝트": ["m", "p1"], "상태": "고객"})
-        self.assertEqual(tl.customer_fields("제외", [], {"p1"}), {"고객 프로젝트": ["p1"]})
-        self.assertEqual(tl.customer_fields("Target", ["m"], set()), {"고객 프로젝트": ["m"]})
-        self.assertEqual(tl.customer_fields("Target", [], {"p1"}, auto_state=False), {"고객 프로젝트": ["p1"]})
+        base = {"프로젝트 번호 수": 0, "첫 프로젝트 메일": None}
+        self.assertEqual(tl.customer_fields("후보", ["m"], {"p1"}), {"고객 프로젝트": ["m", "p1"], "상태": "고객", **base})
+        self.assertEqual(tl.customer_fields("제외", [], {"p1"}), {"고객 프로젝트": ["p1"], **base})
+        self.assertEqual(tl.customer_fields("Target", ["m"], set()), {"고객 프로젝트": ["m"], **base})
+        self.assertEqual(tl.customer_fields("Target", [], {"p1"}, auto_state=False), {"고객 프로젝트": ["p1"], **base})
 
 
 class EndToEndTests(unittest.TestCase):
