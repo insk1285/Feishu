@@ -219,16 +219,21 @@ def plan(dash, timeline, notices, mentions, now):
     dash_at = {r["project_id"].upper(): i for i, r in enumerate(dash) if r["project_id"]}
     known_uids = {r["uid"] for r in timeline if r["uid"].startswith(OWN)}
 
-    # New rows only inside the server's own window (its oldest AMEA month onward):
-    # notices about long-finished projects (deletion reminders, access expiry) add nothing.
-    window = min((r["project_id"].upper()[4:10] for r in dash if AMEA.fullmatch(r["project_id"])), default="")
+    # New rows only for projects the server could not have seen: first notice after the
+    # server's last timeline notice, or an AMEA from its newest month onward. Notices about
+    # older projects (deletion reminders, access expiry) would only add finished work.
+    server_at = [parse_at(r["received_at"]) for r in timeline if not r["uid"].startswith(OWN)]
+    cutoff = max((x for x in server_at if x), default=None)
+    newest_month = max((r["project_id"].upper()[4:10] for r in dash
+                        if AMEA.fullmatch(r["project_id"]) and not r["latest_uid"].startswith(OWN)), default="")
     updates, new_dash, new_tl = {}, [], []
     stats = collections.Counter()
     for pid in sorted(set(by_notice) | {k for k, i in dash_at.items() if dash[i]["latest_uid"].startswith(OWN)}):
         old_tl = sorted(by_tl.get(pid, []), key=lambda r: (parse_at(r["received_at"]) or now, r["timeline_no"]))
         last_at = max((parse_at(r["received_at"]) for r in old_tl if parse_at(r["received_at"])), default=None)
-        if pid not in dash_at and (pid[4:10] < window or
-                                   all(n["stage"] == "Unclassified" for n in by_notice[pid])):
+        first_seen = min(n["at"] for n in by_notice[pid]) if by_notice.get(pid) else None
+        if pid not in dash_at and (all(n["stage"] == "Unclassified" for n in by_notice[pid]) or not (
+                (cutoff and first_seen and first_seen > cutoff) or (newest_month and pid[4:10] >= newest_month))):
             stats["skipped_outside_window"] += 1
             continue
         fresh = [n for n in by_notice.get(pid, []) if n["uid"] not in known_uids and (last_at is None or n["at"] > last_at)]
@@ -316,7 +321,8 @@ def plan(dash, timeline, notices, mentions, now):
                           sla_warning_days=SLA_WARNING, sla_urgent_days=SLA_URGENT, sla_enabled="Yes")
             new_dash.append(merged)
             stats["months_" + pid[4:10]] += 1
-    stats["window_from_" + (window or "none")] = 1
+    stats["cutoff_" + (cutoff.astimezone(KST).strftime("%Y%m%d") if cutoff else "none")] = 1
+    stats["newest_month_" + (newest_month or "none")] = 1
     stats.update(new_projects=len(new_dash), dashboard_updates=len(updates), timeline_rows=len(new_tl))
     return updates, new_dash, new_tl, stats
 

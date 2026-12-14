@@ -133,13 +133,19 @@ class Plan(unittest.TestCase):
         self.assertEqual(list(updates3), [1])  # own row refreshed, server row untouched
 
     def test_outside_window_and_unclassified_only_are_skipped(self):
-        dash = [dash_row("AMEA2026070001", stage="Completed")]
+        dash = [dash_row("AMEA2026100001", stage="Completed")]
+        timeline = [tl_row("AMEA2026100001", "2026-10-29T10:00:00+09:00", "Completed")]
         notices, mentions = self.notices(
-            ("Sample Received - Korea-A-B-C-AMEA2025010001", "2026-11-01T10:00:00+09:00", "css@novogene-amea.com"),
+            # old project: seen before the server stopped, older AMEA month
+            ("SIF Received - Korea-A-B-C-AMEA2025010001", "2026-03-01T10:00:00+09:00", "css@novogene-amea.com"),
+            ("Data Deletion in 7 days - Korea-A-B-C-AMEA2025010001", "2026-11-01T10:00:00+09:00",
+             "css@novogene-amea.com"),
+            # older AMEA but first notice after the stop: a project the server never saw
+            ("SIF Received - Korea-A-B-C-AMEA2026090077", "2026-11-02T10:00:00+09:00", "css@novogene-amea.com"),
             ("❗️Notice: Your project access will expire - Korea-A-B-C-AMEA2026110009", "2026-11-01T10:00:00+09:00",
              "css@novogene-amea.com"))
-        _, new, tl, stats = pl.plan(dash, [], notices, mentions, NOW)
-        self.assertEqual((new, tl), ([], []))
+        _, new, tl, stats = pl.plan(dash, timeline, notices, mentions, NOW)
+        self.assertEqual([r["project_id"] for r in new], ["AMEA2026090077"])
         self.assertEqual(stats["skipped_outside_window"], 2)
 
     def test_server_active_guard(self):
