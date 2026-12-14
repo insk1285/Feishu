@@ -217,6 +217,8 @@ class TableBackend:
 
 API = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+DATA_SOURCE_VERSION = "2025-09-03"   # GET /databases/{id} → data_sources[].id
+VIEWS_VERSION = "2026-12-01"         # /v1/views (보기 API)
 
 # 타입: title, rich_text, number, select, multi_select, date, checkbox, url, relation
 SCHEMA = {
@@ -233,6 +235,10 @@ SCHEMA = {
     T_PROJ: [
         ("프로젝트명", "title", None), ("서비스", "multi_select", SERVICES),
         ("결과 요약", "rich_text", None), ("링크", "url", None), ("날짜", "date", None),
+        # Feishu Project Progress Board 에서 가져오는 열 (feishu_projects.py)
+        ("AMEA", "rich_text", None), ("기관", "rich_text", None), ("고객", "rich_text", None),
+        ("서비스 상세", "rich_text", None), ("진행 단계", "rich_text", None), ("진행률", "number", None),
+        ("Feishu 갱신 시각", "date", None),
     ],
     T_EVID: [
         ("요약", "title", None),
@@ -246,6 +252,37 @@ SCHEMA = {
 BACK_PROPS = {T_CAND: {"근거": "relation"}, T_PROJ: {"근거": "relation"}}
 
 
+def _state_in(states):
+    return {"or": [{"property": "상태", "select": {"equals": s}} for s in states]}
+
+
+def _service_targets(svc):
+    return {"and": [{"property": "서비스", "multi_select": {"contains": svc}}, _state_in(ACTIVE_STATES)]}
+
+
+# 보기(View): (이름, 필터, 정렬). 같은 이름의 보기가 이미 있으면 건드리지 않음.
+VIEWS = {
+    T_CAND: [
+        ("검토할 후보", {"property": "상태", "select": {"equals": "후보"}},
+         [{"property": "발견일", "direction": "descending"}]),
+        ("Olink Target", _service_targets("Olink"), [{"property": "마지막 발송", "direction": "ascending"}]),
+        ("NGS Target", _service_targets("NGS"), [{"property": "마지막 발송", "direction": "ascending"}]),
+        ("LC-MS Target", _service_targets("LC-MS"), [{"property": "마지막 발송", "direction": "ascending"}]),
+        ("아직 안 보낸 Target", {"and": [{"property": "메일 상태", "select": {"equals": MAIL_STATUS["never_sent"]}},
+                                     _state_in(ACTIVE_STATES)]},
+         [{"property": "발견일", "direction": "ascending"}]),
+        ("답장 필요", {"property": "메일 상태", "select": {"equals": MAIL_STATUS["reply_needed"]}},
+         [{"property": "마지막 수신", "direction": "descending"}]),
+        ("미회신 있음", {"property": "미회신 건수", "number": {"greater_than": 0}},
+         [{"property": "미회신 최장 대기(일)", "direction": "descending"}]),
+    ],
+    T_PROJ: [
+        (f"{svc} 프로젝트", {"property": "서비스", "multi_select": {"contains": svc}},
+         [{"property": "Feishu 갱신 시각", "direction": "descending"}]) for svc in ("Olink", "NGS", "LC-MS")
+    ],
+}
+
+
 def norm_id(s):
     """Notion URL/ID → 32자리 hex id."""
     path = re.split(r"[?#]", s or "")[0]
@@ -254,6 +291,9 @@ def norm_id(s):
     if not m:
         raise StoreError("NOTION_PARENT_PAGE 에서 페이지 ID를 찾지 못했습니다. 페이지 URL을 그대로 넣어 주세요.")
     return m[-1][-32:].lower()
+
+
+_HEX_ID = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
 
 def _ms_to_iso(v):
@@ -283,7 +323,7 @@ class Notion(TableBackend):
         self.types = {t: {n: ty for n, ty, _ in spec} | BACK_PROPS.get(t, {}) for t, spec in SCHEMA.items()}
 
     # ---------- HTTP (초당 3회 제한에 맞춰 간격 유지)
-    def _req(self, method, path, body=None, **params):
+    def _req(self, method, path, body=None, version=NOTION_VERSION, **params):
         q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         for attempt in range(5):
             wait = 0.35 - (time.time() - self._last)
@@ -293,7 +333,7 @@ class Notion(TableBackend):
             r = urllib.request.Request(API + path + (f"?{q}" if q else ""),
                                        data=json.dumps(body).encode() if body is not None else None, method=method)
             r.add_header("Authorization", f"Bearer {self.token}")
-            r.add_header("Notion-Version", NOTION_VERSION)
+            r.add_header("Notion-Version", version)
             r.add_header("Content-Type", "application/json")
             try:
                 with urllib.request.urlopen(r, timeout=30) as resp:
@@ -309,7 +349,8 @@ class Notion(TableBackend):
                 hint = ""
                 if e.code in (401, 403, 404):
                     hint = " — 토큰이 맞는지, 부모 페이지 ⋯ > 연결(Connections)에 통합을 추가했는지 확인하세요."
-                raise StoreError(f"Notion 오류 {e.code} ({path}): {j.get('message')}{hint}")
+                msg = _HEX_ID.sub("<id>", f"Notion 오류 {e.code} ({path}): {j.get('message')}")  # 공개 로그에 ID 남기지 않음
+                raise StoreError(msg + hint)
             except urllib.error.URLError:
                 if attempt < 4:
                     time.sleep(2 ** attempt); continue
@@ -419,7 +460,38 @@ class Notion(TableBackend):
                     self._req("PATCH", f"/databases/{self.tid(target)}", {"properties": {pname: {"name": "근거"}}})
                     log(f"  역방향 연결 이름 변경: {target}.{pname} → 근거")
                     break
+        self.setup_views(log)
         return self.tables(refresh=True)
+
+    # ---------- views (보기). 실패해도 메일 상태 갱신은 계속되도록 기록만 남김
+    def _views(self, db):
+        out, cur = [], None
+        while True:
+            j = self._req("GET", "/views", version=VIEWS_VERSION, database_id=db, page_size=100, start_cursor=cur)
+            out += [v["id"] for v in j.get("results", [])]
+            if not j.get("has_more"):
+                return out
+            cur = j.get("next_cursor")
+
+    def setup_views(self, log=print):
+        for table, specs in VIEWS.items():
+            try:
+                db = self.tid(table)
+                sources = self._req("GET", f"/databases/{db}", version=DATA_SOURCE_VERSION).get("data_sources") or []
+                if not sources:
+                    raise StoreError("data source 를 찾지 못했습니다")
+                ds = sources[0]["id"]
+                have = {self._req("GET", f"/views/{v}", version=VIEWS_VERSION).get("name") for v in self._views(db)}
+                for name, flt, sorts in specs:
+                    if name in have:
+                        continue
+                    body = {"database_id": db, "data_source_id": ds, "name": name, "type": "table", "filter": flt}
+                    if sorts:
+                        body["sorts"] = sorts
+                    self._req("POST", "/views", body, version=VIEWS_VERSION)
+                    log(f"  뷰 생성: {table} / {name}")
+            except StoreError as e:
+                log(f"  뷰 건너뜀: {table}: {e}")
 
     # ---------- records
     def records(self, table_name):
