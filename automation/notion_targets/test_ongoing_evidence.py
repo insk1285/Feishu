@@ -1,0 +1,114 @@
+"""Synthetic evidence only. No remote calls."""
+from contextlib import redirect_stdout
+from datetime import datetime
+import io
+import unittest
+from unittest.mock import patch
+
+import ongoing_evidence as ev
+from ongoing_plan import plan
+from ongoing_projects import sync
+from test_ongoing_plan import KEY, board, page
+from test_ongoing_projects import Tracker
+
+NOW = datetime(2026, 12, 14, 12, tzinfo=ev.KST)
+PROJECTS = {KEY: board()}
+
+
+def notice(title, shared=False, stamp="2026-12-10T15:01:00Z", **attrs):
+    return {"Mail Key": "a" * 64, "Direction": "INBOUND", "Received At": stamp,
+            "Subject": title + " " + KEY, "From": ev.crm.SENDER if shared else ev.po.CSS,
+            "Source Account": ev.crm.ACCOUNT if shared else "", "Source Filter": "EXACT_FROM_CRM",
+            **attrs}
+
+
+def quote(**attrs):
+    return {"Quotation ID (AMEA)": KEY, "승인본 상태": "LATEST", "SFDC Record ID": "a0P123456789012",
+            "Source Key": "QUOTE_REVIEW:a0P123456789012", "Quote Name": "QID-2026-12-01-18",
+            "Quotation Name": "Study", "Approval KST": "2026-12-03 10:00:00", "SFDC IsActive": "1",
+            "Quote Status": "ACTIVE", "Approved AND Active": "YES", "합산 상태": "INCLUDED",
+            "금액 근거": ev.quotes.HEADER_EVIDENCE, "Active Evidence Source": "QQ_QUOTATION_HEADER_VERIFIED",
+            "Active Evidence KST": "2026-12-14 08:10:00 KST", "참고 견적 USD": "USD 2345.67", **attrs}
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def test_first_ready_in_korea_and_explicit_milestones(self):
+        owner = [notice("Notice: Contract Ready", stamp="2026-12-11T23:00:00Z"),
+                 notice("Contract Created", stamp="2026-12-08T01:00:00Z"), notice("Contract Ready"),
+                 notice("Sample Pickup Date: 2026-12-16"), notice("PO received", stamp="2026-12-12T15:00:00Z")]
+        shared = [notice("Purchase Order has been sent", True)]
+        self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY],
+                         {"시작": "2026-12-11", "PO received": "2026-12-13",
+                          "Sample Pickup": "2026-12-16", "PO sent": True})
+
+    def test_invalid_or_unowned_contract(self):
+        for bad in [notice("Contract Ready", True), notice("Cancelled Contract Ready"),
+                    notice("Re: Contract Ready"), notice("Contract Ready AMEA9999999"),
+                    notice("Contract Ready", **{"In Reply To": "thread"}),
+                    notice("Contract Ready", **{"From": "other@example.test"}),
+                    notice("Contract Ready", **{"Subject": "Contract Ready " + KEY[:-2]}),
+                    notice("Contract Ready", stamp="2026-12-05")]:
+            self.assertEqual(ev.mail_facts([bad], [notice("PO sent", True)], PROJECTS, NOW), {})
+
+    def test_sent_requires_original_positive_jiin_notice_after_contract(self):
+        owner = [notice("Contract Ready"), notice("PO sent"), notice("Sample received")]
+        shared = [notice(s, True) for s in (
+            "FW: PO sent", "PO not sent", "PO sent?", "PO sent request", "PO sent failed",
+            "PO approved", "PO uploaded", "Please send PO", "Final Report Ready", "Statement Issued",
+            "PO sent AMEA1234567")]
+        shared.extend([notice("PO sent", True, "2026-12-01T10:00:00Z"),
+                       notice("PO sent", True, **{"Source Account": "other@example.test"}),
+                       notice("PO sent", True, **{"Source Filter": "ANY"}),
+                       notice("PO sent", True, **{"From": "wrong@example.test"})])
+        self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY], {"시작": "2026-12-11"})
+        shared.append(notice("Purchase order received", True))
+        self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY],
+                         {"시작": "2026-12-11", "PO received": "2026-12-11"})
+
+    def test_unique_latest_owner_verified_usd_only(self):
+        self.assertEqual(ev.quote_prices([quote(), quote(**{"승인본 상태": "SUPERSEDED"})], PROJECTS, NOW),
+                         {KEY: 2345.67})
+        for delta in [{"참고 견적 USD": "KRW 500"}, {"참고 견적 USD": "USD 0"},
+                      {"금액 근거": "SOURCE_QQ_PROCESS_OWNER_PARITY"}, {"합산 제외": True},
+                      {"Approved AND Active": "UNVERIFIED"}, {"SFDC IsActive": "0"},
+                      {"Source Key": "different"}, {"승인본 상태": "SUPERSEDED"},
+                      {"Quotation ID (AMEA)": KEY[:-2]}, {"Active Evidence KST": "2026-12-01 03:45:00"}]:
+            self.assertEqual(ev.quote_prices([quote(**delta)], PROJECTS, NOW), {})
+        for other in [quote(), quote(**{"Quotation ID (AMEA)": "AMEA0000002"})]:
+            self.assertEqual(ev.quote_prices([quote(), other], PROJECTS, NOW), {})
+        changed = {KEY: board(**{"Quote Match State": "SFDC_EXACT_VERIFIED", "Quote Full Name": "Older"})}
+        self.assertEqual(ev.quote_prices([quote()], changed, NOW), {})
+
+    def test_manual_fields_pause_and_inactive_protected(self):
+        evidence = {KEY: {"시작": "2026-12-01", "USD": 50, "PO sent": True, "Forecast": True}}
+        old = page(**{"USD": 0, "시작": "2025-01-01", "PO sent": True})
+        diff = plan([board()], [old], evidence)[1][0][1]
+        self.assertFalse(set(diff) & set(evidence[KEY]))
+        self.assertEqual(plan([board()], [page(Sync=False)], evidence)[1], [])
+        inactive = board(**{"Workflow Lane": "PAYMENT_FOLLOWUP"})
+        self.assertNotIn("USD", plan([inactive], [page()], evidence)[1][0][1])
+
+    def test_source_to_date_only_readback_and_repeat(self):
+        tables = {ev.OWNER_MAIL: [notice("Contract Ready")], ev.crm.TABLE: [notice("PO sent", True)],
+                  ev.review.TABLE: [quote()]}
+
+        def pages(path, token, query=None):
+            if not query:
+                return [{"name": name, "table_id": str(i)} for i, name in enumerate(tables)]
+            values = list(tables.values())[int(path.split("/")[-2])]
+            return [{"fields": row} for row in values]
+
+        with patch.object(ev, "pages", pages), patch.object(ev, "datetime") as clock:
+            clock.now.return_value = NOW
+            evidence = ev.read_evidence("test", [board()])
+        notion = Tracker()
+        sync(notion, [board()], apply=True)
+        sync(notion, [board()], apply=True, evidence=evidence)
+        values = next(notion.rows())["fields"]
+        self.assertEqual((values["시작"], values["USD"], values["PO sent"]), ("2026-12-11", 2345.67, True))
+        notion.writes.clear()
+        sync(notion, [board()], apply=True, evidence=evidence)
+        self.assertEqual(notion.writes, [])

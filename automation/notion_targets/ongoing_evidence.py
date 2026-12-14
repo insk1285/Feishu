@@ -1,0 +1,172 @@
+"""Read-only Feishu evidence for the active Notion tracker. Log counts only."""
+from collections import Counter, defaultdict
+from datetime import date, datetime
+from decimal import Decimal
+import json
+import re
+
+from ongoing_plan import ACTIVE, _cell
+import contract_po_tracker as po
+import jiin_crm_filtered_ingest as crm
+import jiin_crm_source_audit
+import quote_process_amount as quotes
+import weekly_quote_review as review
+from jiin_crm_sif_po_audit import REPLY
+from mail_classification_2026 import KST, since_2026
+from project_data_checks import AMEA_RE, COVERAGE, CURRENT
+from qq_mail_ingest import SMOKE_KEY, TABLE as OWNER_MAIL
+from sales_home_links import API, pages
+
+READY = re.compile(r"\bcontract\s+(?:is\s+)?ready\b", re.I)
+ORDER = r"\b(?:PO|purchase\s+order)\b"
+SENT = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?(?:sent|emailed|dispatched)\b", re.I)
+RECEIVED = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?received\b", re.I)
+UNCERTAIN = re.compile(
+    r"[?？]|\b(?:not|no|never|yet|if|when|please|kindly|request\w*|remind\w*|pending|"
+    r"awaiting|missing|needed|required|cancell?ed|failed|failure|rejected|void|draft|"
+    r"reschedule\w*|planned|expected|will|should|can|could|whether|unsuccessful\w*)\b", re.I)
+PICKUP = re.compile(r"\bsample\s+pick[- ]?up(?:\s+date)?\s*[:：]\s*(\d{4}-\d\d-\d\d)\b", re.I)
+DIRECT_PRICE = {
+    quotes.HEADER_EVIDENCE: "QQ_QUOTATION_HEADER_VERIFIED",
+    quotes.HEADER_UPLOAD_EVIDENCE: quotes.HEADER_UPLOAD_ACTIVE,
+}
+
+
+def quote_prices(rows, projects, now):
+    """Use the owner-checked latest header amount in USD, never the rounded K USD column."""
+    latest = defaultdict(list)
+    ids = Counter()
+    qids = Counter()
+    for row in rows:
+        if _cell(row, review.VERSION_FIELD) != review.LATEST:
+            continue
+        key = _cell(row, review.AMEA_FIELD)
+        latest[key].append(row)
+        ids[quotes.sf15(_cell(row, "SFDC Record ID"))] += 1
+        qids[quotes.quote_id(_cell(row, "Quote Name"))] += 1
+
+    prices, counts = {}, Counter()
+    for key, project in projects.items():
+        if len(latest[key]) != 1:
+            counts["missing_or_ambiguous"] += 1
+            continue
+        row = latest[key][0]
+        sid = quotes.sf15(_cell(row, "SFDC Record ID"))
+        qid = quotes.quote_id(_cell(row, "Quote Name"))
+        if (not sid or not qid or ids[sid] != 1 or qids[qid] != 1
+                or _cell(row, "Source Key") != "QUOTE_REVIEW:" + sid):
+            counts["identity"] += 1
+            continue
+        if (_cell(row, "Approved AND Active") != "YES" or _cell(row, "SFDC IsActive") != "1"
+                or _cell(row, "Quote Status") != "ACTIVE" or review.checkbox(row.get(review.CHECKBOX))
+                or _cell(row, "합산 상태") != review.INCLUDED):
+            counts["inactive_or_excluded"] += 1
+            continue
+        source = DIRECT_PRICE.get(_cell(row, "금액 근거"))
+        if not source or _cell(row, "Active Evidence Source") != source:
+            counts["no_direct_price"] += 1
+            continue
+        stamp = _cell(row, "Active Evidence KST")
+        approved = quotes.approval_stamp(_cell(row, "Approval KST"))
+        if not quotes.source_fresh(stamp, now) or not approved or quotes.approval_stamp(stamp) < approved:
+            counts["stale"] += 1
+            continue
+        name = _cell(project, "Quote Full Name")
+        if (_cell(project, "Quote Match State") == "SFDC_EXACT_VERIFIED"
+                and name not in {_cell(row, "Quote Name"), _cell(row, review.REPORT_NAME_FIELD)}):
+            counts["different_quote"] += 1
+            continue
+        raw = re.fullmatch(r"USD (\d+(?:\.\d+)?)", _cell(row, "참고 견적 USD"))
+        price = Decimal(raw[1]) if raw else None
+        if not price or price > 10**12 or Decimal(str(float(price))) != price:
+            counts["invalid_usd"] += 1
+            continue
+        prices[key] = float(price)
+    print("ONGOING_QUOTE", f"verified={len(prices)}", *[f"{k}={v}" for k, v in sorted(counts.items())])
+    return prices
+
+
+def mail_facts(owner, jiin, projects, now):
+    """Original owner Contract Ready establishes scope. Jiin provides PO evidence only."""
+    starts, receipts, sent, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
+    counts = Counter()
+    for rows, shared in ((owner, False), (jiin, True)):
+        for row in rows:
+            subject = _cell(row, "Subject")
+            key = po.unique_project(subject)
+            if (key not in projects or _cell(row, "Mail Key") in ("", SMOKE_KEY)
+                    or _cell(row, "Direction") != "INBOUND" or REPLY.match(subject)
+                    or _cell(row, "In Reply To") or not since_2026(_cell(row, "Received At"))):
+                continue
+            when = po.parse_time(_cell(row, "Received At"))
+            if not when or when > now:
+                continue
+            if shared:
+                if (_cell(row, "Source Account") != crm.ACCOUNT or _cell(row, "Source Filter") != "EXACT_FROM_CRM"
+                        or not crm.source_sender(_cell(row, "From"))):
+                    continue
+                counts["jiin_matched"] += 1
+            elif _cell(row, "Source Account") == crm.ACCOUNT or not po.exact_sender(row, po.CSS):
+                continue
+            if re.search(ORDER, subject, re.I):
+                counts["jiin_po" if shared else "owner_po"] += 1
+            if UNCERTAIN.search(subject):
+                continue
+            if not shared and READY.search(subject) and not po.CONTRACT_NEGATIVE.search(subject):
+                starts[key] = min(starts.get(key, when), when)
+            if RECEIVED.search(subject):
+                receipts[key].append(when)
+            if shared and SENT.search(subject):
+                sent[key].append(when)
+            if not shared:
+                for value in PICKUP.findall(subject):
+                    try:
+                        pickups[key].add(date.fromisoformat(value))
+                    except ValueError:
+                        continue
+
+    result = {}
+    for key, start in starts.items():
+        day = start.astimezone(KST).date()
+        fields = {"시작": day.isoformat()}
+        received = [at for at in receipts[key] if at >= start]
+        if received:
+            fields["PO received"] = min(received).astimezone(KST).date().isoformat()
+        if any(at >= start for at in sent[key]):
+            fields["PO sent"] = True
+        if len(pickups[key]) == 1 and min(pickups[key]) >= day:
+            fields["Sample Pickup"] = min(pickups[key]).isoformat()
+        result[key] = fields
+    print("ONGOING_MAIL", f"contracts={len(starts)}", f"jiin_matched={counts['jiin_matched']}",
+          f"jiin_po={counts['jiin_po']}", f"owner_po={counts['owner_po']}")
+    return result
+
+
+def read_evidence(token, board):
+    projects = {_cell(row, "AMEA"): row for row in board
+                if _cell(row, "Workflow Lane") == ACTIVE and _cell(row, COVERAGE) == CURRENT
+                and AMEA_RE.fullmatch(_cell(row, "AMEA")) and _cell(row, "PM Data Check") != "CONFLICT"}
+    if not projects:
+        return {}
+    tables = list(pages(API + "/tables", token))
+
+    def records(name, columns):
+        path = po.find_source(token, API, tables, name)
+        query = {"page_size": 500, "field_names": json.dumps(columns, ensure_ascii=False)}
+        return pages(path + "/records", token, query)
+
+    mail = ["Mail Key", "Received At", "Direction", "From", "Subject", "In Reply To"]
+    shared = list(records(crm.TABLE, mail + ["Source Account", "Source Filter"]))
+    total = jiin_crm_source_audit.summarize(shared)
+    print(f"ONGOING_JIIN verified_rows={total}", flush=True)
+    now = datetime.now(KST)
+    owner = (r["fields"] for r in records(OWNER_MAIL, mail))
+    evidence = mail_facts(owner, (r["fields"] for r in shared), projects, now)
+    fields = ["Source Key", review.AMEA_FIELD, review.VERSION_FIELD, "SFDC Record ID", "Quote Name",
+              review.REPORT_NAME_FIELD, "Approval KST", "Quote Status", "Approved AND Active",
+              "SFDC IsActive", "Active Evidence Source", "Active Evidence KST", "참고 견적 USD",
+              "금액 근거", review.CHECKBOX, "합산 상태"]
+    prices = quote_prices((r["fields"] for r in records(review.TABLE, fields)), projects, now)
+    for key, price in prices.items():
+        evidence.setdefault(key, {})["USD"] = price
+    return evidence

@@ -115,11 +115,17 @@ def plan(board_rows, notion_rows):
     return creates, updates, stats
 
 
-def read_board():
+def feishu_token():
     from base_readonly_probe import request, require
-    from sales_home_links import API, PROJECT_BOARD, extract_token
-    token = extract_token(request("POST", "/open-apis/auth/v3/tenant_access_token/internal",
-                                  body={"app_id": require("FEISHU_APP_ID"), "app_secret": require("FEISHU_APP_SECRET")}))
+    from sales_home_links import extract_token
+    return extract_token(request("POST", "/open-apis/auth/v3/tenant_access_token/internal",
+                                 body={"app_id": require("FEISHU_APP_ID"), "app_secret": require("FEISHU_APP_SECRET")}))
+
+
+def read_board(token=None):
+    from base_readonly_probe import request
+    from sales_home_links import API, PROJECT_BOARD
+    token = token or feishu_token()
     rows, cursor = [], ""
     for _ in range(200):
         q = {"page_size": 500} | ({"page_token": cursor} if cursor else {})

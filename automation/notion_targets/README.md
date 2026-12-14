@@ -95,8 +95,15 @@ DB 한 개를 관리한다. 기존 후보·근거·프로젝트 DB와 Feishu 원
   검증까지 마친 보관 건에만 적용한다. `진행 상황`의 첫 줄 `[Feishu]`에는 현재 단계와 진행률을 표시한다.
   아래 메모는 보존하며 서식·링크가 있거나 긴 메모는 자동 편집하지 않는다. 기존 행이 결제 확인·보관으로
   이동하면 첫 줄에 표시하며, 원본에서 사라져도 삭제하지 않는다.
-- **수동 관리** 항목은 시작, USD, PO received, PO sent, Forecast, Sample Pickup이다.
-  확실한 근거가 없는 값은 추정하지 않는다. 원본 갱신을 멈추려면 해당 행의 `Sync`를 끈다.
+- **시작·PO·픽업**은 진행 중인 AMEA별로 본인 QQ 수신함의 첫 원본 `Contract Ready` 알림을
+  기준으로 한다. 날짜는 한국 시간으로 기록한다. 계약 이후 명시된 첫 PO 수신 알림은
+  `PO received`에 기록한다. `PO sent`는 Jiin의 CRM 수신함에 같은 AMEA의 발송 완료 알림이
+  확인되면 체크한다. 요청·수신·보고서 준비만으로 발송을 추정하지 않는다. 픽업은 본인 수신함의
+  원본 알림 제목에 명시된 날짜가 하나일 때만 채운다.
+- **USD**는 Weekly Quote Review에서 해당 AMEA의 최신 승인본이 유일하고 활성 상태이며
+  담당자 검증을 거친 견적의 할인 후 세전 USD 원액을 사용한다. 승인 이후 48시간 이내 최신 자료를
+  확인하며 합산 제외, 공정별 추정액, 이전 버전은 건너뛴다. 기존 날짜와 금액은 빈칸만 채운다.
+  `Forecast`는 직접 관리한다. 발송 체크를 수동으로 해제해 유지하려면 해당 행의 `Sync`를 끈다.
 
 `main`에서 **Feishu Sources Payment Online Monthly Unified** 또는 **Notion Target Mail Status**가
 성공하면 자동 실행된다. Actions → **Notion On-going Projects** → Run workflow에서

@@ -9,6 +9,7 @@ from urllib.parse import unquote
 import feishu_projects
 import notion_store as N
 from ongoing_plan import SERVICES, STATUSES, plan
+from ongoing_evidence import read_evidence
 
 TITLE = "1. On-going Projects"
 # Column order and widths follow the template. Normalize its trailing space in Forecast.
@@ -62,6 +63,18 @@ class OngoingNotion(N.Notion):
         super().__init__(token, parent_page)
         self.types[TITLE] = {k: v[0] for k, v in COLUMNS.items()}
         self.step = "parent"
+
+    # This tracker stores calendar days, without an instant or a time-zone shift.
+    def _to_prop(self, ty, v):
+        if ty == "date" and isinstance(v, str):
+            return {"date": {"start": v}}
+        return super()._to_prop(ty, v)
+
+    @staticmethod
+    def _from_prop(p):
+        if p.get("type") == "date":
+            return (p.get("date") or {}).get("start")
+        return N.Notion._from_prop(p)
 
     def pages(self, path, query=False):
         cursor = None
@@ -168,14 +181,18 @@ class OngoingNotion(N.Notion):
                    "fields": {k: self._from_prop(props[k]) for k in COLUMNS}}
 
 
-def sync(notion, board, apply=False):
+def sync(notion, board, apply=False, evidence=None):
     if not board:
         raise N.StoreError("empty Feishu input")
     notion.step = "parent"
     exists = notion.prepare(apply)
     notion.step = "read_projects"
     rows = list(notion.rows()) if exists else []
-    creates, updates, stats = plan(board, rows)
+    creates, updates, stats = plan(board, rows, evidence)
+    changes = creates + [fields for _, fields in updates]
+    for name, field in (("start", "시작"), ("usd", "USD"), ("received", "PO received"),
+                        ("sent", "PO sent"), ("pickup", "Sample Pickup")):
+        stats[name] = sum(field in fields for fields in changes)
     print("ONGOING_PLAN", f"existing={len(rows)}", " ".join(f"{k}={v}" for k, v in stats.items()), flush=True)
     if not apply:
         return
@@ -196,7 +213,7 @@ def sync(notion, board, apply=False):
         missing = sum(rid not in index for rid, _ in expected)
         different = sum(any(index[rid].get(k) != v for k, v in fields.items())
                         for rid, fields in expected if rid in index)
-        add, edit, _ = plan(board, after)
+        add, edit, _ = plan(board, after, evidence)
         if not (missing or different or add or edit):
             break
         print(f"ONGOING_READBACK missing={missing} different={different} pending={len(add) + len(edit)}")
@@ -207,7 +224,9 @@ def sync(notion, board, apply=False):
                    for label, field in (("sync", "Sync"), ("progress", "진행 상황"),
                                         ("status", "진행 상태"), ("service", "Service"),
                                         ("title", "프로젝트명"), ("key", "AMEA No."),
-                                        ("org", "소속 기관"), ("customer", "고객명"))))
+                                        ("org", "소속 기관"), ("customer", "고객명"),
+                                        ("start", "시작"), ("usd", "USD"), ("received", "PO received"),
+                                        ("sent", "PO sent"), ("pickup", "Sample Pickup"))))
 
 
 def main():
@@ -218,7 +237,11 @@ def main():
     try:
         notion = OngoingNotion(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"])
         notion.step = "read_feishu"
-        sync(notion, feishu_projects.read_board(), args.mode == "apply")
+        token = feishu_projects.feishu_token()
+        board = feishu_projects.read_board(token)
+        notion.step = "read_evidence"
+        evidence = read_evidence(token, board)
+        sync(notion, board, args.mode == "apply", evidence)
     except Exception as exc:
         # Notion HTTP messages can contain project data. Log only the stage and status.
         match = re.match(r"Notion 오류 (\d{3}) ", str(exc))

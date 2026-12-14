@@ -93,7 +93,7 @@ def _progress(row, lane, previous):
     return line + ("\n" + previous if previous else "")
 
 
-def plan(board_rows, notion_rows):
+def plan(board_rows, notion_rows, evidence=None):
     """Return new fields, (page ID, changed fields) pairs and aggregate counts."""
     stats = dict.fromkeys(("board", "active", "invalid", "conflicts", "duplicates",
                            "stale", "inactive", "paused", "unchanged", "note_limit", "protected_note"), 0)
@@ -147,6 +147,13 @@ def plan(board_rows, notion_rows):
 
         # Initialize missing details once. Never replace human selections.
         changes = {k: v for k, v in _details(row, key, lane).items() if not _cell(old, k)}
+        if lane == ACTIVE and evidence:
+            facts = evidence.get(key, {})
+            for name in ("시작", "USD", "PO received", "Sample Pickup"):
+                if name in facts and old.get(name) in (None, ""):
+                    changes[name] = facts[name]
+            if facts.get("PO sent") is True and old.get("PO sent") is not True:
+                changes["PO sent"] = True
         previous = text_of(old.get("진행 상황"))
         progress = _progress(row, lane, previous)
         if record and record.get("protected_note"):
