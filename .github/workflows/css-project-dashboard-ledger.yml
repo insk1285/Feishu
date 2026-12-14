@@ -1,0 +1,69 @@
+name: CSS Project Dashboard from Mail Ledger
+# Rebuilds 'CSS Project Dashboard' / 'CSS Project Timeline' rows from CSS notices in the
+# Canonical Mail Ledger (the server writer stopped on 2026-10-29). Feishu Project Progress
+# Board and Notion read these tabs. Logs hold counts only.
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan reads only; apply writes the two CSS tabs'
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+      scheduler_tick:
+        description: 'Set by the repository scheduler (automation/ops/scheduler.py)'
+        type: string
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - automation/css_mail/project_dashboard_ledger.py
+      - automation/css_mail/test_project_dashboard_ledger.py
+      - .github/workflows/css-project-dashboard-ledger.yml
+  push:
+    branches: [feat/css-project-ledger]  # preview: plan only
+    paths:
+      - automation/css_mail/project_dashboard_ledger.py
+      - .github/workflows/css-project-dashboard-ledger.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m unittest discover -s automation/css_mail -p 'test_project_dashboard_ledger.py' -v
+
+  sync:
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    concurrency:
+      group: css-project-dashboard-ledger
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 20
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      # apply only from main; a branch push previews
+      MODE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode || 'plan' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - run: python3 automation/css_mail/project_dashboard_ledger.py "$MODE"
