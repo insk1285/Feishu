@@ -3,6 +3,7 @@
 
 Reads (never writes) the private Google Sheet maintained by css_mail:
   - 'Canonical Mail Ledger'   sent/received headers  → 보낸 적 있음 / 답장 필요, counts, last dates
+                                (답장 필요 = their last mail within 30 days, older → 오래된 수신)
   - 'Unanswered Emails Auto'  advisory unanswered    → 미회신 건수 / 최장 대기 / 최근 제목
 Writes only the mail columns (and, unless disabled, the 상태 step-up) of the Notion
 '후보 Candidates' database, and only for rows whose values changed.
@@ -13,7 +14,8 @@ Env:
   NOTION_TOKEN, NOTION_PARENT_PAGE    required (otherwise the run is skipped, exit 0)
   GCP_SERVICE_ACCOUNT_JSON            Sheets read access (same as css_mail)
   CSS_QQ_MAIL_ADDRESS                 own address, excluded from matching (optional)
-  NOTION_TARGET_DELEGATES             comma list of colleague addresses whose CC'd customer mail counts as ours (optional)
+  NOTION_TARGET_DELEGATES             comma list of colleague addresses whose CC'd customer mail counts as ours
+                                      (default: tl.DEFAULT_DELEGATES, same as unanswered_auto.py)
   NOTION_TARGET_AUTO_STATE            'false' to disable Target→연락함→회신함 (default true)
 Args: --dry-run (compute, write nothing)   --setup (create/verify Notion databases only)
 """
@@ -56,7 +58,7 @@ def main(argv):
     import unanswered_auto as ua
 
     session = src.authorize()
-    messages = tl.ledger_messages(canonical.read_canonical_rows(session), env_list("NOTION_TARGET_DELEGATES"))
+    messages = tl.ledger_messages(canonical.read_canonical_rows(session), env_list("NOTION_TARGET_DELEGATES") or tl.DEFAULT_DELEGATES)
     if not messages:
         raise RuntimeError("LEDGER_EMPTY; Notion left unchanged")
     own = tl.addresses(os.environ.get("CSS_QQ_MAIL_ADDRESS", ""))
