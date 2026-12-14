@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import ongoing_evidence as ev
+from ongoing_po_review import review_blocks
 from ongoing_plan import plan
 from ongoing_projects import sync
 from test_ongoing_plan import KEY, board, page
@@ -89,8 +90,8 @@ class EvidenceTests(unittest.TestCase):
     def test_new_po_system_notice_distinct_from_requests_and_reminders(self):
         owner = [notice("Contract Ready")]
         for subject, body, expected in [
-            ("New PO", "Please review the PO.", True),
-            ("New Purchase Order", "Please sign the purchase order.", True),
+            ("New PO", "Please review the PO.", False),
+            ("New Purchase Order", "Please sign the purchase order.", False),
             ("New PO", "We have not received the PO.", False),
             ("New PO", "Please upload a new PO.", False),
             ("New PO request", "", False),
@@ -102,6 +103,17 @@ class EvidenceTests(unittest.TestCase):
             result = ev.mail_facts(owner, [event], PROJECTS, NOW)[KEY]
             self.assertEqual(result.get("PO sent", False), expected, subject)
             self.assertNotIn("PO received", result)
+
+    def test_private_review_masks_project_identifiers_and_variable_content(self):
+        samples = [(str(i), "new_order", NOW, f"New PO record AMEA1234567-{i}",
+                    f"Please review the PO for {name}. Contact user@example.org") for i, name
+                   in enumerate(("Alpha", "Beta", "Gamma"))]
+        blocks = review_blocks(samples)
+        text = str(blocks)
+        self.assertIn("New PO record", text)
+        self.assertIn("Please review", text)
+        for private in ("AMEA", "Gamma", "example.org"):
+            self.assertNotIn(private, text)
 
     def test_unique_latest_owner_verified_usd_only(self):
         self.assertEqual(ev.quote_prices([quote(), quote(**{"승인본 상태": "SUPERSEDED"})], PROJECTS, NOW),

@@ -168,17 +168,16 @@ def report_po(events, starts):
             projects[kind].add(key)
         last = max(at for at, _ in eligible)
         kinds = {kind for at, kind in eligible if at == last}
-        latest[next(iter(kinds)) if len(kinds) == 1 else "conflict"] += 1
+        latest[next(iter(kinds)) if len(kinds) == 1 else "simultaneous"] += 1
     print(f"ONGOING_PO_TOTAL messages={sum(messages.values())} projects={sum(latest.values())}")
     for kind in sorted(messages.keys() | latest.keys()):
         print(f"ONGOING_PO_TYPE kind={kind} messages={messages[kind]} projects={len(projects[kind])} latest={latest[kind]}")
 
 
-def mail_facts(owner, jiin, projects, now):
+def mail_facts(owner, jiin, projects, now, samples=None):
     """Original owner Contract Ready establishes scope. Jiin provides PO evidence only."""
     starts, receipts, notices, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
     titles = defaultdict(list)
-    signals = defaultdict(Counter)
     counts = Counter()
     for rows, shared in ((owner, False), (jiin, True)):
         for row in rows:
@@ -205,19 +204,8 @@ def mail_facts(owner, jiin, projects, now):
                     notices[key].append((when, kind))
                     category = notice_category(subject)
                     titles[key].append((when, category))
-                    signals[category][kind] += 1
-                    for label in ("new", "task", "contract", "application", "submission", "file", "document",
-                                  "message", "action", "receive", "sales", "project", "customer", "information",
-                                  "record", "request", "no", "please", "need", "system", "required", "approval",
-                                  "assign", "dispatch", "generate", "finish", "invoice", "change", "result",
-                                  "status", "arriv", "return", "e-mail", "mail", "to-do", "delivery"):
-                        if re.search(r"\b" + label + r"\w*\b", subject, re.I):
-                            signals[category]["title_" + label] += 1
-                    for label in ("sign", "submit", "approve", "review", "click", "received", "send", "attach",
-                                  "collect", "provide", "create", "check", "verify", "confirm", "pending",
-                                  "download", "complete", "view", "available", "new", "process", "upload"):
-                        if re.search(r"\b" + label + r"\w*\b", body, re.I):
-                            signals[category]["body_" + label] += 1
+                    if samples is not None and key in starts and when >= starts[key]:
+                        samples.append((key, category, when.astimezone(KST), subject, body))
             if po_body.PO_TOKEN.search(subject):
                 counts["jiin_po" if shared else "owner_po"] += 1
             if UNCERTAIN.search(subject):
@@ -240,20 +228,18 @@ def mail_facts(owner, jiin, projects, now):
         received = [at for at in receipts[key] if at >= start]
         if received:
             fields["PO received"] = min(received).astimezone(KST).date().isoformat()
-        if any(at >= start and kind in {"uploaded", "new_po"} for at, kind in notices[key]):
+        if any(at >= start and kind == "uploaded" for at, kind in notices[key]):
             fields["PO sent"] = True
         if len(pickups[key]) == 1 and min(pickups[key]) >= day:
             fields["Sample Pickup"] = min(pickups[key]).isoformat()
         result[key] = fields
     report_po(titles, starts)
-    for category, totals in sorted(signals.items()):
-        print("ONGOING_PO_SIGNALS", category, *[f"{k}={v}" for k, v in sorted(totals.items())])
     print("ONGOING_MAIL", f"contracts={len(starts)}", f"jiin_matched={counts['jiin_matched']}",
           f"jiin_po={counts['jiin_po']}", f"owner_po={counts['owner_po']}")
     return result
 
 
-def read_evidence(token, board):
+def read_evidence(token, board, samples=None):
     projects = {_cell(row, "AMEA"): row for row in board
                 if _cell(row, "Workflow Lane") == ACTIVE and _cell(row, COVERAGE) == CURRENT
                 and AMEA_RE.fullmatch(_cell(row, "AMEA")) and _cell(row, "PM Data Check") != "CONFLICT"}
@@ -279,7 +265,9 @@ def read_evidence(token, board):
     terms = [f'CurrentValue.[Subject].contains("{number}")' for number in numbers]
     condition = "OR(" + ",".join(terms) + ")" if len(terms) > 1 else terms[0]
     owner = (r["fields"] for r in records(OWNER_MAIL, mail, condition if len(condition) < 2000 else None))
-    evidence = mail_facts(owner, (r["fields"] for r in shared), projects, now)
+    evidence = mail_facts(owner, (r["fields"] for r in shared), projects, now, samples)
+    if samples is not None:
+        return evidence
     fields = ["Source Key", review.AMEA_FIELD, review.VERSION_FIELD, "SFDC Record ID", "Quote Name",
               review.REPORT_NAME_FIELD, "Approval KST", "Quote Status", "Approved AND Active",
               "SFDC IsActive", "Active Evidence Source", "Active Evidence KST", "참고 견적 USD",

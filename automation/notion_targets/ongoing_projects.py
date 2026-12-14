@@ -232,7 +232,7 @@ def sync(notion, board, apply=False, evidence=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["plan", "apply"], default="plan")
+    parser.add_argument("--mode", choices=["plan", "apply", "po-samples"], default="plan")
     args = parser.parse_args()
     notion = None
     try:
@@ -241,6 +241,15 @@ def main():
         token = feishu_projects.feishu_token()
         board = feishu_projects.read_board(token)
         notion.step = "read_evidence"
+        if args.mode == "po-samples":
+            from ongoing_po_review import publish
+            if not notion.prepare(False):
+                raise N.StoreError("Tracker missing")
+            samples = []
+            read_evidence(token, board, samples)
+            notion.step = "private_po_review"
+            publish(notion, samples)
+            return 0
         evidence = read_evidence(token, board)
         sync(notion, board, args.mode == "apply", evidence)
     except Exception as exc:
