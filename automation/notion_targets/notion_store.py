@@ -18,6 +18,7 @@ ACTIVE_STATES = ["Target", "연락함", "회신함", "고객"]   # 메일 앱이
 MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요"}
 SOURCE_TYPES = ["논문", "프로젝트 결과", "학회", "웹", "기타"]
 FOUND_BY = ["Claude", "수동"]
+VERIFY_STATES = ["검증 대기", "검증 완료", "보류", "제외"]   # 소속·이메일 확인 여부
 
 
 class StoreError(RuntimeError):
@@ -96,6 +97,7 @@ class TableBackend:
             "id": rec["record_id"],
             "email": text_of(f.get("이메일")).strip().lower(),
             "name": text_of(f.get("이름")), "org": text_of(f.get("기관")), "country": text_of(f.get("국가")),
+            "region": text_of(f.get("지역")), "verify": text_of(f.get("검증 상태")),
             "memo": text_of(f.get("메모")), "owner": text_of(f.get("담당자")),
             "services": sv if isinstance(sv, list) else [sv],
             "state": text_of(f.get("상태")) or "후보",
@@ -151,7 +153,8 @@ class TableBackend:
                 merged = list(dict.fromkeys(svc + (c.get("services") or [])))
                 if merged != svc:
                     f["서비스"] = merged
-                for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가")):
+                for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가"), ("region", "지역"),
+                                 ("verify", "검증 상태")):
                     if c.get(key) and not text_of(old.get(col)):
                         f[col] = c[key]
                 if f:
@@ -159,7 +162,8 @@ class TableBackend:
                 stats["merged"] += 1
             elif e not in new_keys:
                 f = {"이메일": e, "상태": c.get("state") or "후보", "발견일": now}
-                for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가"), ("memo", "메모"), ("owner", "담당자")):
+                for key, col in (("name", "이름"), ("org", "기관"), ("country", "국가"), ("memo", "메모"), ("owner", "담당자"),
+                                 ("region", "지역"), ("verify", "검증 상태")):
                     if c.get(key):
                         f[col] = c[key]
                 if c.get("services"):
@@ -224,7 +228,8 @@ VIEWS_VERSION = "2026-12-01"         # /v1/views (보기 API)
 SCHEMA = {
     T_CAND: [
         ("이메일", "title", None), ("이름", "rich_text", None), ("기관", "rich_text", None),
-        ("국가", "rich_text", None), ("서비스", "multi_select", SERVICES), ("상태", "select", STATES),
+        ("국가", "rich_text", None), ("지역", "rich_text", None), ("서비스", "multi_select", SERVICES),
+        ("상태", "select", STATES), ("검증 상태", "select", VERIFY_STATES),
         ("담당자", "rich_text", None), ("발견일", "date", None), ("메모", "rich_text", None),
         ("수신거부", "checkbox", None), ("메일 상태", "select", list(MAIL_STATUS.values())),
         ("보낸 횟수", "number", None), ("받은 횟수", "number", None),
@@ -265,6 +270,9 @@ VIEWS = {
     T_CAND: [
         ("검토할 후보", {"property": "상태", "select": {"equals": "후보"}},
          [{"property": "발견일", "direction": "descending"}]),
+        ("검증 대기", {"and": [{"property": "상태", "select": {"equals": "후보"}},
+                               {"property": "검증 상태", "select": {"equals": "검증 대기"}}]},
+         [{"property": "지역", "direction": "ascending"}]),
         ("Olink Target", _service_targets("Olink"), [{"property": "마지막 발송", "direction": "ascending"}]),
         ("NGS Target", _service_targets("NGS"), [{"property": "마지막 발송", "direction": "ascending"}]),
         ("LC-MS Target", _service_targets("LC-MS"), [{"property": "마지막 발송", "direction": "ascending"}]),
