@@ -104,6 +104,31 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(result.get("PO sent", False), expected, subject)
             self.assertNotIn("PO received", result)
 
+    def test_jiin_crm_templates_learned_from_review_page(self):
+        owner = [notice("Contract Ready", stamp="2026-12-09T01:00:00Z")]
+        body = "Dear Novogene Team members, The New PO has been recorded, please access to CMS and take a look."
+        cases = [
+            # A: new PO recorded (Korean institute names can arrive as '?' runs)
+            ([notice("New PO has been recorded -PO 12 ????? ?????? for X University", True,
+                     "2026-12-10T03:00:00Z", **{"Body Excerpt": body})], "2026-12-10"),
+            # B: allocation of the original PO to sub-projects
+            ([notice("PO allocated to subproject - X Univ.", True, "2026-12-11T03:00:00Z",
+                     **{"Body Excerpt": "The original PO has been allocated to sub-projects."})], "2026-12-11"),
+        ]
+        for shared, day in cases:
+            facts = ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY]
+            self.assertEqual((facts.get("PO sent"), facts.get("PO received")), (True, day), shared[0]["Subject"])
+        # C: reminder means the PO is still missing
+        reminder = notice("Payment/PO Reminder - X", True, "2026-12-10T03:00:00Z", **{
+            "Body Excerpt": "This project has been initiated now but has not received payment/PO yet."})
+        facts = ev.mail_facts(owner, [reminder], PROJECTS, NOW)[KEY]
+        self.assertNotIn("PO sent", facts)
+        self.assertNotIn("PO received", facts)
+        # earliest of A and B, and nothing before the contract
+        early = notice("New PO has been recorded", True, "2026-12-08T03:00:00Z")
+        both = [early, cases[1][0][0], cases[0][0][0]]
+        self.assertEqual(ev.mail_facts(owner, both, PROJECTS, NOW)[KEY]["PO received"], "2026-12-10")
+
     def test_private_review_masks_project_identifiers_and_variable_content(self):
         samples = [(str(i), "new_order", NOW, f"New PO record AMEA1234567-{i}",
                     f"Please review the PO for {name}. Contact user@example.org") for i, name

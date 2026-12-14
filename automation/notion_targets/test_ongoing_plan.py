@@ -41,6 +41,26 @@ class OngoingPlanTests(unittest.TestCase):
         for option in op.SERVICES:
             self.assertEqual(op.plan([board(Service=option)], [])[0][0]["Service"], option)
 
+    def test_learned_stage_milestones_fill_blank_status(self):
+        reported = {"PM Status Check": "STAGE_REPORTED"}
+        for stage, expected in [("🟡 Contract 생성", "Quot Issued"), ("SIF requested", "Quot Issued"),
+                                ("SIF received", "Quot Issued"), ("Sample QC issue", "Sample Sent"),
+                                ("Library preparation", "Sample Sent"), ("Statement confirmation", "State Confirm")]:
+            self.assertEqual(op.plan([board(**{"Current Stage": stage, **reported})], [])[0][0]["진행 상태"],
+                             expected, stage)
+        mixed = board(**{"Current Stage": "Library preparation", "PM Status Check": "MIXED_X_STAGES"})
+        self.assertNotIn("진행 상태", op.plan([mixed], [])[0][0])
+        # PO mail evidence lifts a pre-sample stage to PO received
+        po = {KEY: {"PO received": "2026-12-10", "PO sent": True}}
+        update = op.plan([board(**{"Current Stage": "SIF requested"})], [page()], po)[1][0][1]
+        self.assertEqual((update["진행 상태"], update["PO received"], update["PO sent"]),
+                         ("PO received", "2026-12-10", True))
+        # an existing value (manual or earlier) is never replaced
+        for current in ("Quot Issued", "Hold"):
+            updates = op.plan([board(**{"Current Stage": "Library preparation", **reported})],
+                              [page(**{"진행 상태": current})], po)[1]
+            self.assertNotIn("진행 상태", updates[0][1] if updates else {}, current)
+
     def test_invalid_stale_conflicting_and_duplicate_keys_are_skipped(self):
         for fields, counter in [
             ({"Source Key": "PROJECT:AMEA0000002"}, "invalid"), ({"AMEA": ""}, "invalid"),
@@ -79,7 +99,7 @@ class OngoingPlanTests(unittest.TestCase):
             ("Quote issued", "Quot Issued"), ("Sample Received", "Sample Sent"),
             ("Sample QC", "Sample Sent"), ("Data released", "Date release"),
             ("Statement confirmed", "State Confirm"), ("Sample QC Failed", None),
-            ("Waiting PO/Payment", None), ("Report Ready", None), ("Sequencing", None),
+            ("Waiting PO/Payment", None), ("Report Ready", None), ("Sequencing", "Sample Sent"),
         ]:
             row = board(**{"Current Stage": stage, "PM Status Check": "STAGE_REPORTED",
                            "Service": "Whole Genome Sequencing"})
