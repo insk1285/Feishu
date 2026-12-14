@@ -84,13 +84,14 @@ class EvidenceTests(unittest.TestCase):
 
     def test_manual_fields_pause_and_inactive_protected(self):
         evidence = {KEY: {"시작": "2026-12-01", "USD": 50, "PO sent": True, "Forecast": True}}
-        old = page(**{"USD": 0, "시작": "2025-01-01", "PO sent": True})
+        old = page(**{"USD": 0, "시작": "2025-01-01", "PO sent": True, "Forecast": True})
         diff = plan([board()], [old], evidence)[1][0][1]
         self.assertFalse(set(diff) & set(evidence[KEY]))
         self.assertEqual(plan([board()], [page(Sync=False)], evidence)[1], [])
         inactive = board(**{"Workflow Lane": "PAYMENT_FOLLOWUP"})
         self.assertNotIn("USD", plan([inactive], [page()], evidence)[1][0][1])
 
+    @patch.dict(ev.os.environ, {"FEISHU_KR_FORECAST_URL": ""})
     def test_source_to_date_only_readback_and_repeat(self):
         tables = {ev.OWNER_MAIL: [notice("Contract Ready")], ev.crm.TABLE: [notice("PO sent", True)],
                   ev.review.TABLE: [quote()]}

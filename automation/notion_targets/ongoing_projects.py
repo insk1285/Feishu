@@ -191,7 +191,7 @@ def sync(notion, board, apply=False, evidence=None):
     creates, updates, stats = plan(board, rows, evidence)
     changes = creates + [fields for _, fields in updates]
     for name, field in (("start", "시작"), ("usd", "USD"), ("received", "PO received"),
-                        ("sent", "PO sent"), ("pickup", "Sample Pickup")):
+                        ("sent", "PO sent"), ("pickup", "Sample Pickup"), ("forecast", "Forecast")):
         stats[name] = sum(field in fields for fields in changes)
     print("ONGOING_PLAN", f"existing={len(rows)}", " ".join(f"{k}={v}" for k, v in stats.items()), flush=True)
     if not apply:
@@ -226,7 +226,8 @@ def sync(notion, board, apply=False, evidence=None):
                                         ("title", "프로젝트명"), ("key", "AMEA No."),
                                         ("org", "소속 기관"), ("customer", "고객명"),
                                         ("start", "시작"), ("usd", "USD"), ("received", "PO received"),
-                                        ("sent", "PO sent"), ("pickup", "Sample Pickup"))))
+                                        ("sent", "PO sent"), ("pickup", "Sample Pickup"),
+                                        ("forecast", "Forecast"))))
 
 
 def main():

@@ -101,9 +101,12 @@ DB 한 개를 관리한다. 기존 후보·근거·프로젝트 DB와 Feishu 원
   확인되면 체크한다. 요청·수신·보고서 준비만으로 발송을 추정하지 않는다. 픽업은 본인 수신함의
   원본 알림 제목에 명시된 날짜가 하나일 때만 채운다.
 - **USD**는 Weekly Quote Review에서 해당 AMEA의 최신 승인본이 유일하고 활성 상태이며
-  담당자 검증을 거친 견적의 할인 후 세전 USD 원액을 사용한다. 승인 이후 48시간 이내 최신 자료를
+  담당자 검증을 거친 견적의 할인 후 세전 USD 원액을 사용한다. 승인 이후 수집된 최근 48시간 자료를
   확인하며 합산 제외, 공정별 추정액, 이전 버전은 건너뛴다. 기존 날짜와 금액은 빈칸만 채운다.
-  `Forecast`는 직접 관리한다. 발송 체크를 수동으로 해제해 유지하려면 해당 행의 `Sync`를 끈다.
+- **Forecast**는 `FEISHU_KR_FORECAST_URL`에 지정한 KR Monthly Forecast의
+  `2026_sample collection schedule` 보기에서 Sales가 Taehoon Kim인 행으로 확인한다.
+  Project Name의 AMEA 또는 Project SIF Monitor의 계약 번호로 한 프로젝트에 일치하면 체크한다.
+  목록에서 사라져도 기존 체크는 유지한다. 체크를 수동으로 해제해 유지하려면 해당 행의 `Sync`를 끈다.
 
 `main`에서 **Feishu Sources Payment Online Monthly Unified** 또는 **Notion Target Mail Status**가
 성공하면 자동 실행된다. Actions → **Notion On-going Projects** → Run workflow에서

@@ -49,4 +49,5 @@ jobs:
           NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_KR_FORECAST_URL: ${{ secrets.FEISHU_KR_FORECAST_URL }}
         run: python3 automation/notion_targets/ongoing_projects.py --mode "$MODE"

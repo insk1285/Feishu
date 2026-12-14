@@ -152,8 +152,9 @@ def plan(board_rows, notion_rows, evidence=None):
             for name in ("시작", "USD", "PO received", "Sample Pickup"):
                 if name in facts and old.get(name) in (None, ""):
                     changes[name] = facts[name]
-            if facts.get("PO sent") is True and old.get("PO sent") is not True:
-                changes["PO sent"] = True
+            for name in ("PO sent", "Forecast"):
+                if facts.get(name) is True and old.get(name) is not True:
+                    changes[name] = True
         previous = text_of(old.get("진행 상황"))
         progress = _progress(row, lane, previous)
         if record and record.get("protected_note"):

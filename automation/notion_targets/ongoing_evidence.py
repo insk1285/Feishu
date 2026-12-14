@@ -3,9 +3,11 @@ from collections import Counter, defaultdict
 from datetime import date, datetime
 from decimal import Decimal
 import json
+import os
 import re
 
 from ongoing_plan import ACTIVE, _cell
+from ongoing_forecast import read_forecast
 import contract_po_tracker as po
 import jiin_crm_filtered_ingest as crm
 import jiin_crm_source_audit
@@ -169,4 +171,9 @@ def read_evidence(token, board):
     prices = quote_prices((r["fields"] for r in records(review.TABLE, fields)), projects, now)
     for key, price in prices.items():
         evidence.setdefault(key, {})["USD"] = price
+    url = os.environ.get("FEISHU_KR_FORECAST_URL", "").strip()
+    if url:
+        sif = records("Project SIF Monitor", ["Source Key", "Contract No", "AMEA"])
+        for key in read_forecast(token, url, (r["fields"] for r in sif), projects):
+            evidence.setdefault(key, {})["Forecast"] = True
     return evidence
