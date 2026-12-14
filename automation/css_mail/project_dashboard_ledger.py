@@ -16,6 +16,10 @@ rows:
 Ownership. Rows the server wrote keep every identity/sample column; only their stage
 columns move, and only forward, when a newer notice exists. Rows and updates written
 here carry uid / latest_uid 'ledger:<canonical_key>' and are recomputed on every run.
+New rows only for my projects: an SFDC opportunity owned by MY_SALES_OWNER (Quote Portfolio
+-> SFDC Email Opportunities Raw) or an AMEA in my 'Quotation Approval Auto'. The ledger also
+holds CSS notices of colleagues' projects. Rows this job created for any other project are
+removed again (with their timeline rows); server rows are never removed.
 If the server writes again (a non-ledger row updated within SERVER_ACTIVE_HOURS) the
 job writes nothing. Logs hold counts only (public repository).
 
@@ -58,6 +62,8 @@ OWN = "ledger:"
 SERVER_ACTIVE_HOURS = 72
 SLA_WARNING, SLA_URGENT = 14, 30
 MAX_NEW_TIMELINE = 4000
+UNIFIED_BOOK = "1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI"
+MY_SALES_OWNER = "Kim Taehoon"
 AMEA = re.compile(r"AMEA\d{7,}(?:-\d{1,3})?", re.I)
 H_NUM = re.compile(r"\bH\d{3}[A-Z]{2,4}\d{6,}\b", re.I)
 SAM_NUM = re.compile(r"\bSAM\d{8,}\b", re.I)
@@ -204,7 +210,46 @@ def server_active(dash, timeline, now):
     return False
 
 
-def plan(dash, timeline, notices, mentions, now):
+def my_projects(quotes, opportunities, approvals):
+    """AMEAs of my SFDC opportunities or my quote approvals. None if the owner sources are empty."""
+    if not quotes or not opportunities:
+        return None
+    owner = collections.defaultdict(set)
+    for r in opportunities:
+        oid = clean(r.get("Opportunity ID"))[:15]
+        if oid:
+            owner[oid].add(clean(r.get("Opportunity Owner")))
+    mine = set()
+    for q in quotes:
+        amea = clean(q.get("Approved AMEA ID")).upper()
+        if amea and MY_SALES_OWNER in owner.get(clean(q.get("Opportunity ID"))[:15], ()):
+            mine.add(amea)
+    for r in approvals:
+        for v in r.values():
+            mine.update(a.upper() for a in AMEA.findall(str(v)))
+    return mine
+
+
+def own_created(dash, timeline):
+    """Projects whose dashboard row and every timeline row were written by this job."""
+    tl = collections.defaultdict(list)
+    for r in timeline:
+        tl[r["project_id"].upper()].append(r["uid"])
+    return {r["project_id"].upper() for r in dash
+            if r["latest_uid"].startswith(OWN) and tl.get(r["project_id"].upper())
+            and all(u.startswith(OWN) for u in tl[r["project_id"].upper()])}
+
+
+def removals(dash, timeline, mine):
+    """Row indexes (dashboard, timeline) of rows this job created for projects that are not mine."""
+    if mine is None:
+        return [], []
+    drop = own_created(dash, timeline) - mine
+    return ([i for i, r in enumerate(dash) if r["project_id"].upper() in drop],
+            [i for i, r in enumerate(timeline) if r["project_id"].upper() in drop])
+
+
+def plan(dash, timeline, notices, mentions, now, mine=None):
     """-> (row updates {index: dashboard row}, new dashboard rows, new timeline rows, stats)."""
     checkpoint = {}
     for stage in STAGES:
@@ -226,11 +271,15 @@ def plan(dash, timeline, notices, mentions, now):
     cutoff = max((x for x in server_at if x), default=None)
     newest_month = max((r["project_id"].upper()[4:10] for r in dash
                         if AMEA.fullmatch(r["project_id"]) and not r["latest_uid"].startswith(OWN)), default="")
+    created = own_created(dash, timeline)
     updates, new_dash, new_tl = {}, [], []
     stats = collections.Counter()
     for pid in sorted(set(by_notice) | {k for k, i in dash_at.items() if dash[i]["latest_uid"].startswith(OWN)}):
         old_tl = sorted(by_tl.get(pid, []), key=lambda r: (parse_at(r["received_at"]) or now, r["timeline_no"]))
         last_at = max((parse_at(r["received_at"]) for r in old_tl if parse_at(r["received_at"])), default=None)
+        if mine is not None and pid not in mine and (pid not in dash_at or pid in created):
+            stats["skipped_not_mine"] += 1
+            continue
         first_seen = min(n["at"] for n in by_notice[pid]) if by_notice.get(pid) else None
         if pid not in dash_at and (all(n["stage"] == "Unclassified" for n in by_notice[pid]) or not (
                 (cutoff and first_seen and first_seen > cutoff) or (newest_month and pid[4:10] >= newest_month))):
@@ -357,7 +406,19 @@ def main():
     if server_active(dash, timeline, now):
         print("CSS_PROJECT_LEDGER_SKIP reason=SERVER_ACTIVE writes=0")
         return 0
-    updates, new_dash, new_tl, stats = plan(dash, timeline, notices, mentions, now)
+    def unified(tab):
+        a1 = urllib.parse.quote(f"'{tab}'!A1:AZ20000", safe="")
+        rows = src.api(s, "GET", f"https://sheets.googleapis.com/v4/spreadsheets/{UNIFIED_BOOK}/values/{a1}"
+                       ).get("values", [])
+        return [dict(zip(rows[0], r)) for r in rows[1:]] if rows else []
+    approvals = read_tab(src, s, "Quotation Approval Auto", "AZ")
+    mine = my_projects(unified("Quote Portfolio"), unified("SFDC Email Opportunities Raw"),
+                       [dict(zip(approvals[0], r)) for r in approvals[1:]] if approvals else [])
+    drop_dash, drop_tl = removals(dash, timeline, mine)
+    updates, new_dash, new_tl, stats = plan(dash, timeline, notices, mentions, now,
+                                            mine=mine if mine is not None else set())
+    stats.update(my_projects=len(mine) if mine is not None else -1,
+                 remove_rows=len(drop_dash), remove_timeline=len(drop_tl))
     newest = max((n["at"] for n in notices), default=None)
     print("CSS_PROJECT_LEDGER_PLAN mode=" + mode + " notices=" + str(len(notices)) +
           " newest_notice=" + (short(newest) if newest else "-") + " " +
@@ -390,11 +451,19 @@ def main():
             a1 = urllib.parse.quote(f"'{tab}'!A1:{last}1", safe="")
             src.api(s, "POST", src.endpoint(f"/values/{a1}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS"),
                     json={"values": [as_row(r, head) for r in rows[start:start + 500]]})
+    if drop_dash or drop_tl:  # bottom-up, after the in-place updates and appends above
+        meta = src.api(s, "GET", src.endpoint("?fields=sheets.properties(sheetId,title)"))
+        ids = {x["properties"]["title"]: x["properties"]["sheetId"] for x in meta.get("sheets", [])}
+        requests = [{"deleteDimension": {"range": {"sheetId": ids[tab], "dimension": "ROWS",
+                                                   "startIndex": i + 1, "endIndex": i + 2}}}
+                    for tab, rows in ((DASH, drop_dash), (TIMELINE, drop_tl)) for i in sorted(rows, reverse=True)]
+        src.api(s, "POST", src.endpoint(":batchUpdate"), json={"requests": requests})
     after = records(read_tab(src, s, DASH, "AK"), DASH_HEAD, DASH)
     ids = collections.Counter(r["project_id"].upper() for r in after if r["project_id"])
     dup = sum(1 for v in ids.values() if v > 1)
     print(f"CSS_PROJECT_LEDGER_APPLIED dashboard_rows={len(after)} duplicates={dup} "
-          f"updated={len(updates)} added={len(new_dash)} timeline_added={len(new_tl)}")
+          f"updated={len(updates)} added={len(new_dash)} timeline_added={len(new_tl)} "
+          f"removed={len(drop_dash)} timeline_removed={len(drop_tl)}")
     return 1 if dup else 0
 
 
