@@ -259,7 +259,7 @@ def sheet_sources():
     s=sheets_session()
     conf=[
         (CSS_SHEET,"CSS Contract-SIF Tracker",1600),
-        (CSS_SHEET,"CSS Project Dashboard",800),
+        (CSS_SHEET,"CSS Project Dashboard",3000),
         (UNIFIED_SHEET,"BI Project Lifecycle Overview",3000),
         (CSS_SHEET,"CSS Invoice Monthly Summary",160),
         (UNIFIED_SHEET,"Revenue Invoice Base",2500),

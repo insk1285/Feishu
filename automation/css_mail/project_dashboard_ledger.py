@@ -362,6 +362,13 @@ def main():
     print("CSS_PROJECT_LEDGER_PLAN mode=" + mode + " notices=" + str(len(notices)) +
           " newest_notice=" + (short(newest) if newest else "-") + " " +
           " ".join(f"{k}={v}" for k, v in sorted(stats.items())))
+    quality = collections.Counter()
+    for r in new_dash:
+        quality["inst_" + ("ok" if r["institution"] else "blank")] += 1
+        quality["cust_" + ("ok" if r["customer_name"] else "blank")] += 1
+        quality["svc_" + r["service"].replace(" ", "_")] += 1
+        quality["stage_" + r["current_stage"].replace(" ", "_")] += 1
+    print("CSS_PROJECT_LEDGER_NEW_ROWS " + " ".join(f"{k}={v}" for k, v in sorted(quality.items())))
     if mode != "apply":
         return 0
     data = [{"range": f"'{DASH}'!A{i + 2}:AK{i + 2}", "values": [as_row(r, DASH_HEAD)]}

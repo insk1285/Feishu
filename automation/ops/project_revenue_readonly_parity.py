@@ -354,7 +354,7 @@ def compute_lifecycle(source, previous):
 def project_audit():
     session = sheets_session()  # Google readonly OAuth scope
     specs = [
-        (SRC, "CSS Project Dashboard", "A1:AK1000", "exclude"),
+        (SRC, "CSS Project Dashboard", "A1:AK3000", "exclude"),
         (DST, "Feishu Project TAT Forecast", "A1:Q2000", "Snapshot KST"),
         (SRC, "CSS Tax Invoice Extract", "A1:L10000", "invoice_number"),
         (DST, "BI Project Month Control", "A1:K2000", "Sub-Project Number"),

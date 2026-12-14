@@ -376,7 +376,7 @@ def main():
     mail=get(s,SRC,'CSS Git Ingest','A:R')
     if not mail or mail[0][0]!='ingest_key':raise RuntimeError('CANCELLATION_SOURCE_SCHEMA')
     sources=[
-        get(s,SRC,"CSS Project Dashboard","A1:AK1000"),
+        get(s,SRC,"CSS Project Dashboard","A1:AK3000"),
         get(s,DST,"Feishu Project TAT Forecast","A1:Q2000"),
         get(s,SRC,"CSS Tax Invoice Extract","A1:L10000"),
         get(s,DST,"BI Project Month Control","A1:K2000"),
