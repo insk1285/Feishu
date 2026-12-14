@@ -60,7 +60,12 @@ jobs:
           python3 -m py_compile automation/feishu/jiin_crm_filtered_ingest.py automation/feishu/jiin_crm_full_scan.py
   import:
     needs: offline_tests
-    if: ${{ needs.offline_tests.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == '') || ((github.event_name == 'schedule' || inputs.scheduler_tick != '') && vars.JIIN_CRM_READY == 'true')) }}
+    # import-only refreshes the CRM inbox for Notion. The separate tracker writers require true.
+    if: >-
+      needs.offline_tests.result == 'success' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == '') ||
+       ((github.event_name == 'schedule' || inputs.scheduler_tick != '') &&
+        (vars.JIIN_CRM_READY == 'true' || vars.JIIN_CRM_READY == 'import-only')))
     runs-on: ubuntu-latest
     environment: TaehoonServer
     timeout-minutes: 355

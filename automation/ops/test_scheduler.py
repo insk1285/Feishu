@@ -154,11 +154,13 @@ class MigrationContractTests(unittest.TestCase):
             "feishu-sfdc-command-queue.yml":
                 "(github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == '') || vars.FEISHU_SFDC_BRIDGE_ENABLED == 'true'",
             "jiin-crm-only-feishu-ingest.yml":
-                "((github.event_name == 'schedule' || inputs.scheduler_tick != '') && vars.JIIN_CRM_READY == 'true')",
+                "((github.event_name == 'schedule' || inputs.scheduler_tick != '') && "
+                "(vars.JIIN_CRM_READY == 'true' || vars.JIIN_CRM_READY == 'import-only'))",
         }
         for name, gate in gates.items():
             self.assertIn(name, scheduler.DISPATCH)
-            self.assertIn(gate, (W / name).read_text(encoding="utf-8"), name)
+            workflow = (W / name).read_text(encoding="utf-8")
+            self.assertIn(gate, " ".join(workflow.split()), name)
 
     def test_scheduler_is_the_only_frequent_cron(self):
         text = (W / "scheduler.yml").read_text(encoding="utf-8")

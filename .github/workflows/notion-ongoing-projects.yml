@@ -10,7 +10,10 @@ on:
         default: plan
         options: [plan, apply]
   workflow_run:
-    workflows: ['Feishu Sources Payment Online Monthly Unified', 'Notion Target Mail Status']
+    workflows:
+      - Feishu Sources Payment Online Monthly Unified
+      - Notion Target Mail Status
+      - Jiin CRM Sender-Only Feishu Import
     branches: [main]
     types: [completed]
 
