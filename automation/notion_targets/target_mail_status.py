@@ -91,9 +91,12 @@ def main(argv):
             for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목"):
                 want.pop(k)
         found = customers.projects(target, project_ids) if not target.startswith("@") else set()
+        orders = customers.order_summary(target) if not target.startswith("@") else (0, None)
         if found:
             stats["linked"] += 1
-        want.update(tl.customer_fields(want.get("상태", state), f.get("고객 프로젝트"), found, auto_state))
+        if orders[0]:
+            stats["ordered"] += 1
+        want.update(tl.customer_fields(want.get("상태", state), f.get("고객 프로젝트"), found, auto_state, orders))
         if want.get("상태") == state:
             want.pop("상태")
         diff = tl.changes(f, want)
