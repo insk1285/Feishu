@@ -46,7 +46,20 @@ _STAGE.update({
     "samples received": "Sample Sent", "sample shipped": "Sample Sent",
     "data released": "Date release", "data delivered": "Date release",
     "statement confirmed": "State Confirm", "css expired": "CSS만료",
+    # Feishu stages seen on the board, mapped to the template's commercial milestones.
+    # Before samples arrive the deal is at least quoted; PO mail evidence lifts it to PO received.
+    "contract 생성": "Quot Issued", "contract created": "Quot Issued", "contract ready": "Quot Issued",
+    "sif requested": "Quot Issued", "sif received": "Quot Issued",
+    "statement confirmation": "State Confirm",
 })
+# Lab stages mean the samples are with the lab, but only when the board reports one
+# stage for the project (same guard as Sample QC; mixed sub-projects stay blank).
+LAB_STAGES = {"sample qc", "sample qc review", "sample qc issue", "library preparation",
+              "library construction", "sequencing", "data qc", "bi analysis"}
+
+
+def _stage_key(stage):
+    return re.sub(r"^[^\w]+", "", " ".join(stage.split())).casefold()
 
 
 def _details(row, key, lane):
@@ -66,8 +79,8 @@ def _details(row, key, lane):
     elif lane in (ACTIVE, PAYMENT):
         # The template tracks commercial milestones. Keep lab stages verbatim
         # in the progress line, and never infer release from a ready report.
-        status = _STAGE.get(stage.casefold())
-        if (stage.casefold() == "sample qc" and _cell(row, "PM Status Check") == "STAGE_REPORTED"):
+        status = _STAGE.get(_stage_key(stage))
+        if _stage_key(stage) in LAB_STAGES and _cell(row, "PM Status Check") == "STAGE_REPORTED":
             status = "Sample Sent"
         if status:
             fields["진행 상태"] = status
@@ -146,9 +159,12 @@ def plan(board_rows, notion_rows, evidence=None):
                 continue
 
         # Initialize missing details once. Never replace human selections.
-        changes = {k: v for k, v in _details(row, key, lane).items() if not _cell(old, k)}
-        if lane == ACTIVE and evidence:
-            facts = evidence.get(key, {})
+        details = _details(row, key, lane)
+        facts = evidence.get(key, {}) if (lane == ACTIVE and evidence) else {}
+        if details.get("진행 상태") == "Quot Issued" and (facts.get("PO received") or facts.get("PO sent")):
+            details["진행 상태"] = "PO received"
+        changes = {k: v for k, v in details.items() if not _cell(old, k)}
+        if facts:
             for name in ("시작", "USD", "PO received", "Sample Pickup"):
                 if name in facts and old.get(name) in (None, ""):
                     changes[name] = facts[name]

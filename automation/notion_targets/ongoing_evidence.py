@@ -26,6 +26,12 @@ UPLOADED = re.compile(
     rf"{ORDER}\s+(?:file\s+)?(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?uploaded\b"
     rf"|\b(?:has|have)\s+(?:successfully\s+)?uploaded\s+(?:(?:a|the|your)\s+)?{ORDER}"
     rf"|{ORDER}\s+upload\s+(?:completed|successful|succeeded)\b", re.I)
+# Jiin CRM system templates (PO Mail Review · Jiin): A "New PO has been recorded" and
+# B "PO allocated to subproject" mean a PO is registered in CMS; C "Payment/PO Reminder"
+# means it is still missing and is handled by the reminder rule below.
+RECORDED = re.compile(rf"\bnew\s+{ORDER}\s+has\s+been\s+recorded\b", re.I)
+ALLOCATED = re.compile(rf"(?:original\s+)?{ORDER}\s+(?:has\s+been\s+)?allocated\s+to\s+sub[\s-]?projects?\b", re.I)
+PO_EVIDENCE = {"uploaded", "recorded", "allocated"}
 UPLOAD_NOTICE = re.compile(rf"{ORDER}\s+upload\s+(?:notification|notice)\b", re.I)
 NEW_ORDER = re.compile(rf"\bnew[\s:：-]+(?:electronic\s+)?{ORDER}", re.I)
 ORDER_ACTION = re.compile(
@@ -105,6 +111,12 @@ def po_notice(subject, body, key):
         return None
     if {item.upper() for item in po.AMEA.findall(body)} - {key}:
         return "ambiguous"
+    # CRM templates are matched on the subject only; the body carries customer data.
+    if not re.search(r"\bremind\w*\b", subject, re.I):
+        if RECORDED.search(subject):
+            return "recorded"
+        if ALLOCATED.search(subject):
+            return "allocated"
     if re.search(r"(?i)(?:original message|wrote:|\bfrom:|\bsubject:|>)", body):
         return "quoted"
     if po_body.NEGATED.search(subject) or po_body.NEGATED.search(body):
@@ -226,9 +238,11 @@ def mail_facts(owner, jiin, projects, now, samples=None):
         day = start.astimezone(KST).date()
         fields = {"시작": day.isoformat()}
         received = [at for at in receipts[key] if at >= start]
+        # Jiin receives the customer PO through the CRM: its record/allocation notice dates it.
+        received += [at for at, kind in notices[key] if at >= start and kind in ("recorded", "allocated")]
         if received:
             fields["PO received"] = min(received).astimezone(KST).date().isoformat()
-        if any(at >= start and kind == "uploaded" for at, kind in notices[key]):
+        if any(at >= start and kind in PO_EVIDENCE for at, kind in notices[key]):
             fields["PO sent"] = True
         if len(pickups[key]) == 1 and min(pickups[key]) >= day:
             fields["Sample Pickup"] = min(pickups[key]).isoformat()
