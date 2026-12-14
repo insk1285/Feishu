@@ -27,6 +27,11 @@ UPLOADED = re.compile(
     rf"|\b(?:has|have)\s+(?:successfully\s+)?uploaded\s+(?:(?:a|the|your)\s+)?{ORDER}"
     rf"|{ORDER}\s+upload\s+(?:completed|successful|succeeded)\b", re.I)
 UPLOAD_NOTICE = re.compile(rf"{ORDER}\s+upload\s+(?:notification|notice)\b", re.I)
+NEW_ORDER = re.compile(rf"\bnew\s+(?:electronic\s+)?{ORDER}", re.I)
+ORDER_ACTION = re.compile(
+    rf"\b(?:need|send|submit|provide|create|awaiting|waiting\s+for|require|upload)\s+(?:a\s+)?new\s+{ORDER}"
+    rf"|{ORDER}\s+(?:is\s+)?(?:needed|required|missing|not\s+uploaded|has\s+not\s+been\s+uploaded)\b",
+    re.I)
 RECEIVED = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?received\b", re.I)
 UNCERTAIN = re.compile(
     r"[?？]|\b(?:not|no|never|yet|if|when|please|kindly|request\w*|remind\w*|pending|"
@@ -104,17 +109,27 @@ def po_notice(subject, body, key):
         return "quoted"
     if po_body.NEGATED.search(subject) or po_body.NEGATED.search(body):
         return "missing"
+    combined = subject + " " + body
+    if re.search(r"\b(?:reject\w*|declined|failed|cancell?ed|revoked)\b", subject, re.I):
+        return "rejected"
+    if re.search(r"\b(?:remind\w*|overdue|missing|outstanding|follow.up)\b", subject, re.I):
+        return "reminder"
+    if ORDER_ACTION.search(combined):
+        return "request"
     if not UNCERTAIN.search(subject):
         if UPLOADED.search(subject) or UPLOAD_NOTICE.search(subject):
             return "uploaded"
+        # The CRM sends a new-order notification on registration. A request
+        # to review the existing order may appear in the same message.
+        if NEW_ORDER.search(subject):
+            return "new_po"
         for sentence in re.split(r"(?<=[.!?。？])\s+", body):
             if UPLOADED.search(sentence) and not UNCERTAIN.search(sentence) and len(body) < po_body.CUT:
                 return "uploaded"
-    combined = subject + " " + body
-    if re.search(r"\b(?:reject\w*|declined|failed)\b", combined, re.I):
-        return "rejected"
-    if re.search(r"\b(?:remind\w*|overdue|missing|pending|outstanding|follow.up)\b", subject, re.I):
-        return "reminder"
+    if re.search(r"\b(?:signed|executed|e-signed)\b", subject, re.I) and not UNCERTAIN.search(subject):
+        return "signed_notice"
+    if re.search(r"\b(?:sign|signature|signing)\b", subject, re.I):
+        return "signature_request"
     if re.search(r"\b(?:verify|verification|review|audit|approve|approval|check|confirm)\b", subject, re.I):
         return "review"
     if re.search(r"\bupload\w*\b", combined, re.I):
@@ -174,8 +189,10 @@ def mail_facts(owner, jiin, projects, now):
                 if kind:
                     notices[key].append((when, kind))
                     counts[po_body.body_signal(body)] += 1
-                    for label in ("upload", "approval", "remind", "check", "confirm", "review", "alert",
-                                  "audit", "notification", "submit", "request", "missing", "attach", "new"):
+                    for label in ("upload", "remind", "new", "sign", "received", "created", "generated",
+                                  "completed", "released", "issued", "sent", "accept", "ready", "notice",
+                                  "updated", "modified", "changed", "valid", "pending", "process", "success",
+                                  "reject", "order", "download", "expired", "payment", "provide", "required"):
                         if re.search(r"\b" + label + r"\w*", subject, re.I):
                             counts["TITLE_" + label.upper()] += 1
             if po_body.PO_TOKEN.search(subject):
@@ -200,7 +217,7 @@ def mail_facts(owner, jiin, projects, now):
         received = [at for at in receipts[key] if at >= start]
         if received:
             fields["PO received"] = min(received).astimezone(KST).date().isoformat()
-        if any(at >= start and kind == "uploaded" for at, kind in notices[key]):
+        if any(at >= start and kind in {"uploaded", "new_po"} for at, kind in notices[key]):
             fields["PO sent"] = True
         if len(pickups[key]) == 1 and min(pickups[key]) >= day:
             fields["Sample Pickup"] = min(pickups[key]).isoformat()

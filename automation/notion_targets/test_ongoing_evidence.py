@@ -86,6 +86,23 @@ class EvidenceTests(unittest.TestCase):
             actual = ev.mail_facts(owner, shared, PROJECTS, NOW)
             self.assertEqual(actual[KEY].get("PO sent", False), sent, body)
 
+    def test_new_po_system_notice_distinct_from_requests_and_reminders(self):
+        owner = [notice("Contract Ready")]
+        for subject, body, expected in [
+            ("New PO", "Please review the PO.", True),
+            ("New Purchase Order", "Please sign the purchase order.", True),
+            ("New PO", "We have not received the PO.", False),
+            ("New PO", "Please upload a new PO.", False),
+            ("New PO request", "", False),
+            ("PO Reminder", "Please provide the PO.", False),
+            ("New project with PO", "", False),
+            ("PO signed", "", False),
+        ]:
+            event = notice(subject, True, **{"Body Excerpt": body})
+            result = ev.mail_facts(owner, [event], PROJECTS, NOW)[KEY]
+            self.assertEqual(result.get("PO sent", False), expected, subject)
+            self.assertNotIn("PO received", result)
+
     def test_unique_latest_owner_verified_usd_only(self):
         self.assertEqual(ev.quote_prices([quote(), quote(**{"승인본 상태": "SUPERSEDED"})], PROJECTS, NOW),
                          {KEY: 2345.67})
