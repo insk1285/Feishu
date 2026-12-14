@@ -89,9 +89,11 @@ DB 한 개를 관리한다. 기존 후보·근거·프로젝트 DB와 Feishu 원
 - **신규 등록**은 Project Progress Board의 `CURRENT_INPUT` 중 `PRODUCTION_ACTIVE`만 대상으로 한다.
   AMEA와 `PROJECT:<AMEA>`가 일치해야 한다. 중복, 키 오류, 연결 충돌, 이전 원본 보존 행은 건너뛴다.
   조직 선택지는 Feishu 값으로 채우며 서비스는 양식의 옵션과 명확히 일치할 때만 채운다.
-- **진행 상태**(빈칸만): Contract 생성·SIF requested·SIF received는 `Quot Issued`, 같은 AMEA에 PO 근거가
+- **진행 상태**: Contract 생성·SIF requested·SIF received는 `Quot Issued`, 같은 AMEA에 PO 근거가
   있으면 `PO received`. Sample QC·Library preparation·Sequencing 등 실험 단계는 보드가 단일 단계로 보고할 때만
-  `Sample Sent`. Statement confirmation은 `State Confirm`. 이미 값이 있으면(수동 Hold 포함) 바꾸지 않는다.
+  `Sample Sent`. Statement confirmation은 `State Confirm`. 이미 있는 값은 Quot Issued → PO received →
+  Sample Sent → Date release → State Confirm → Payment completed 순서로 **앞 단계로만** 올린다.
+  되돌리지 않으며, 이 목록 밖의 값(Hold, CSS만료 등)은 바꾸지 않는다.
 - **갱신**은 `Sync`가 켜진 행에 한한다. 새 행에는 자동으로 켠다. 프로젝트명·소속 기관·고객명·Service·
   진행 상태는 빈칸만 채운다. 발송 또는 입고가 명시되거나 Sample QC가 단일 공정으로 보고되면
   Sample Sent를 표시한다. 보고서 준비만으로 결과 전달을 판단하지 않는다. 결제 완료는 담당 및 수납

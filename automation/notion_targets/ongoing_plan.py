@@ -54,6 +54,9 @@ _STAGE.update({
 })
 # Lab stages mean the samples are with the lab, but only when the board reports one
 # stage for the project (same guard as Sample QC; mixed sub-projects stay blank).
+# Commercial milestones in order. The sync may move a row forward along this list
+# (never back). Values outside it, such as a manual "Hold" or "CSS만료", are left alone.
+PROGRESSION = ("Quot Issued", "PO received", "Sample Sent", "Date release", "State Confirm", "Payment completed")
 LAB_STAGES = {"sample qc", "sample qc review", "sample qc issue", "library preparation",
               "library construction", "sequencing", "data qc", "bi analysis"}
 
@@ -164,6 +167,9 @@ def plan(board_rows, notion_rows, evidence=None):
         if details.get("진행 상태") == "Quot Issued" and (facts.get("PO received") or facts.get("PO sent")):
             details["진행 상태"] = "PO received"
         changes = {k: v for k, v in details.items() if not _cell(old, k)}
+        new, cur = details.get("진행 상태"), _cell(old, "진행 상태")
+        if new in PROGRESSION and cur in PROGRESSION and PROGRESSION.index(new) > PROGRESSION.index(cur):
+            changes["진행 상태"] = new
         if facts:
             for name in ("시작", "USD", "PO received", "Sample Pickup"):
                 if name in facts and old.get(name) in (None, ""):
