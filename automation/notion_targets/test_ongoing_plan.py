@@ -49,7 +49,7 @@ class OngoingPlanTests(unittest.TestCase):
             self.assertEqual(op.plan([board(**{"Current Stage": stage, **reported})], [])[0][0]["진행 상태"],
                              expected, stage)
         mixed = board(**{"Current Stage": "Library preparation", "PM Status Check": "MIXED_X_STAGES"})
-        self.assertNotIn("진행 상태", op.plan([mixed], [])[0][0])
+        self.assertEqual(op.plan([mixed], [])[0][0]["진행 상태"], "Sample Sent")  # named lab step is enough
         # PO mail evidence lifts a pre-sample stage to PO received
         po = {KEY: {"PO received": "2026-12-10", "PO sent": True}}
         update = op.plan([board(**{"Current Stage": "SIF requested"})], [page()], po)[1][0][1]
@@ -67,6 +67,19 @@ class OngoingPlanTests(unittest.TestCase):
                          "PO received")
         self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Quot Issued"})])[1][0][1])
         self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Sample Sent"})], po)[1][0][1])
+
+    def test_service_falls_back_to_quote_name(self):
+        for name, expected in [("Korea-Yonsei Univ.-11-PMP-6Gb-Han-AMEA1", "PMP"),
+                               ("Korea-Jeju Univ.-1-Special Shipment-Kang-AMEA1", "Special Shipment"),
+                               ("Korea-Konkuk Univ.-6-ShotgunMetagenome-5Gb-WOBI", "Shotgun"),
+                               ("Korea-Dongguk Univ.-2-mouse-scRNA-seq-120Gb-WOBI", "scRNA-seq"),
+                               ("Korea-LAB-8-mouse-FFPE-scRNASeq-Flex-WOBI", "scRNA-seq"),
+                               ("Korea-CAU-6-human-DeepDIA-WBI", "Proteomics"),
+                               ("Korea-X-21-ExosomalSmalRNASeq-WOBI", "small RNA-seq"),
+                               ("Korea-X-6-human-mRNASeq-6Gb", "mRNA-seq"), ("Korea-X-1-Consulting", None)]:
+            row = board(**{"Service": "", "Quote Full Name": name})
+            self.assertEqual(op.plan([row], [])[0][0].get("Service"), expected, name)
+        self.assertEqual(op.plan([board(**{"Quote Full Name": "X-PMP"})], [])[0][0]["Service"], "mRNA-seq")
 
     def test_invalid_stale_conflicting_and_duplicate_keys_are_skipped(self):
         for fields, counter in [

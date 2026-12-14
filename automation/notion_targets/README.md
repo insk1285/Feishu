@@ -160,3 +160,12 @@ AMEA를 다시 대조한다. 저장 직후 조회 결과가 늦게 반영되면 
   `답장 필요` 보기와 오늘 할 일 요약에는 넣지 않는다.
 - Jiin 등 동료가 고객에게 보내고 이 메일함에 참조로 들어온 메일은 우리 발송으로 센다
   (`tl.DEFAULT_DELEGATES`, unanswered_auto.py와 같은 주소. `NOTION_TARGET_DELEGATES`로 바꿀 수 있음).
+
+## On-going 빈칸 규칙 (추가)
+
+- `Service`: 보드의 Service가 목록에 없으면 견적 이름(`Korea-…-PMP-6Gb-…`)의 서비스 단어로 정한다.
+  새 옵션 `scRNA-seq`, `Special Shipment`는 apply 때 Notion 표에 추가한다(기존 옵션은 그대로).
+- `진행 상태`: Library preparation·Sequencing 같은 실험 단계는 하위 프로젝트 단계가 섞여 있어도
+  `Sample Sent`로 본다. 이름만 `Sample QC`인 단계는 지금처럼 단일 단계일 때만 쓴다.
+- `mail-samples` 모드: 진행 중 프로젝트의 본인 메일 제목 유형을 비공개 페이지 **On-going Mail Review**에
+  모은다(번호·주소는 가리고 날짜는 남김). Sample Pickup 같은 규칙을 배울 때 쓴다.

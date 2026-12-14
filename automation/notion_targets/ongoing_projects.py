@@ -24,7 +24,7 @@ QUICK = ("시작", "소속 기관", "PO received", "Service", "진행 상태", "
 OPTIONS = {
     "진행 상태": (STATUSES, "yellow brown default blue green red orange"),
     "Service": (SERVICES, "blue red default pink purple yellow orange green gray brown "
-                          "yellow red yellow pink default pink orange brown orange red"),
+                          "yellow red yellow pink default pink orange brown orange red purple gray"),
 }
 
 
@@ -116,9 +116,18 @@ class OngoingNotion(N.Notion):
         if (meta.get("public_url") or meta.get("archived") or meta.get("in_trash")
                 or any(props.get(k, {}).get("type") != ty for k, (ty, _) in COLUMNS.items())):
             raise N.StoreError("unexpected or public destination")
-        for name, (labels, _) in OPTIONS.items():
-            if not set(labels).issubset(o["name"] for o in props[name]["select"]["options"]):
-                raise N.StoreError("missing select options")
+        for name, (labels, colors) in OPTIONS.items():
+            have = props[name]["select"]["options"]
+            missing = [(label, color) for label, color in zip(labels, colors.split(), strict=True)
+                       if label not in {o["name"] for o in have}]
+            if missing and apply:
+                # Add new labels only; keep every existing option (and its ID) as it is.
+                self.step = "add_select_options"
+                self._req("PATCH", f"/databases/{db}", {"properties": {name: {"select": {"options": [
+                    {"name": o["name"]} for o in have] + [{"name": label, "color": color} for label, color in missing]}}}})
+                props = self._req("GET", f"/databases/{db}")["properties"]
+            elif missing:
+                print(f"ONGOING_SCHEMA_PENDING options={len(missing)}")  # plan mode: added on apply
         print(f"ONGOING_SCHEMA created={int(is_new)} columns={len(props)}")
         self.ensure_views(db, props, apply, is_new)
         return True
@@ -232,7 +241,7 @@ def sync(notion, board, apply=False, evidence=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["plan", "apply", "po-samples"], default="plan")
+    parser.add_argument("--mode", choices=["plan", "apply", "po-samples", "mail-samples"], default="plan")
     args = parser.parse_args()
     notion = None
     try:
@@ -241,6 +250,13 @@ def main():
         token = feishu_projects.feishu_token()
         board = feishu_projects.read_board(token)
         notion.step = "read_evidence"
+        if args.mode == "mail-samples":
+            import ongoing_mail_review as review
+            rows = []
+            projects = read_evidence(token, board, owner_sink=rows)
+            notion.step = "private_mail_review"
+            review.publish(notion, review.collect(rows, projects))
+            return 0
         if args.mode == "po-samples":
             from ongoing_po_review import publish
             if not notion.prepare(False):

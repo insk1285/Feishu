@@ -253,7 +253,7 @@ def mail_facts(owner, jiin, projects, now, samples=None):
     return result
 
 
-def read_evidence(token, board, samples=None):
+def read_evidence(token, board, samples=None, owner_sink=None):
     projects = {_cell(row, "AMEA"): row for row in board
                 if _cell(row, "Workflow Lane") == ACTIVE and _cell(row, COVERAGE) == CURRENT
                 and AMEA_RE.fullmatch(_cell(row, "AMEA")) and _cell(row, "PM Data Check") != "CONFLICT"}
@@ -279,6 +279,9 @@ def read_evidence(token, board, samples=None):
     terms = [f'CurrentValue.[Subject].contains("{number}")' for number in numbers]
     condition = "OR(" + ",".join(terms) + ")" if len(terms) > 1 else terms[0]
     owner = (r["fields"] for r in records(OWNER_MAIL, mail, condition if len(condition) < 2000 else None))
+    if owner_sink is not None:  # mail-samples mode: hand back the owner rows, compute nothing
+        owner_sink.extend(owner)
+        return projects
     evidence = mail_facts(owner, (r["fields"] for r in shared), projects, now, samples)
     if samples is not None:
         return evidence
