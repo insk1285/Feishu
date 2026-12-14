@@ -148,6 +148,13 @@ class CustomerLinkTests(unittest.TestCase):
         self.assertEqual(tl.customer_fields("Target", [], set(), orders=(2, 5))["상태"], "고객")
         self.assertNotIn("상태", tl.customer_fields("Target", [], set(), orders=(0, None)))
 
+    def test_region_from_institution(self):
+        for org, region in [("경북대학교 내과학", "대구·경북"), ("연세대학교 소아과학교실 | -", "서울"),
+                            ("연세대학교 원주의과대학", "강원"), ("동국대학교 WISE캠퍼스", "경북"),
+                            ("인하대학교 화학", "인천"), ("UNIST", "울산"), ("가천대학교 생화학", "경기·인천"),
+                            ("Unknown Institute", None), ("", None), (None, None)]:
+            self.assertEqual(tl.region_of(org), region, org)
+
     def test_customer_fields_keep_manual_links_and_respect_exclusion(self):
         base = {"프로젝트 번호 수": 0, "첫 프로젝트 메일": None}
         self.assertEqual(tl.customer_fields("후보", ["m"], {"p1"}), {"고객 프로젝트": ["m", "p1"], "상태": "고객", **base})
@@ -208,6 +215,14 @@ class EndToEndTests(unittest.TestCase):
         self.assertFalse(self.fields("kim@lab.org").get("고객 프로젝트"))
         self.assertIn("linked=1", log)
         self.assertNotIn("AMEA0000001", log)
+
+    def test_region_filled_only_when_blank(self):
+        self.n.upsert({"candidates": [{"email": "a@knu.ac.kr", "org": "경북대학교 약리학"},
+                                      {"email": "b@knu.ac.kr", "org": "경북대학교", "region": "대구"}]}, log=lambda *_: None)
+        log = self.run_main(self.n)
+        self.assertEqual(self.fields("a@knu.ac.kr")["지역"], "대구·경북")
+        self.assertEqual(self.fields("b@knu.ac.kr")["지역"], "대구")
+        self.assertIn("region_filled=1", log)
 
     def test_dry_run_writes_nothing(self):
         log = self.run_main(self.n, ["--dry-run"])
