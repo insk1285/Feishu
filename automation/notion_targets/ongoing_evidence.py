@@ -11,6 +11,7 @@ from ongoing_forecast import read_forecast
 import contract_po_tracker as po
 import jiin_crm_filtered_ingest as crm
 import jiin_crm_source_audit
+import po_body_multiplicity_audit as po_body
 import quote_process_amount as quotes
 import weekly_quote_review as review
 from jiin_crm_sif_po_audit import REPLY
@@ -20,13 +21,17 @@ from qq_mail_ingest import SMOKE_KEY, TABLE as OWNER_MAIL
 from sales_home_links import API, pages
 
 READY = re.compile(r"\bcontract\s+(?:is\s+)?ready\b", re.I)
-ORDER = r"\b(?:PO|purchase\s+order)\b"
+ORDER = po_body.PO_TOKEN.pattern
 SENT = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?(?:sent|emailed|dispatched)\b", re.I)
 RECEIVED = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?received\b", re.I)
+SENT_STATEMENT = re.compile(
+    rf"\b(?:we|I)\s+(?:have\s+)?(?:successfully\s+)?(?:sent|emailed|dispatched)\s+(?:the\s+)?{ORDER}"
+    rf"|{ORDER}\s+(?:has\s+been|was)\s+(?:successfully\s+)?(?:sent|emailed|dispatched)\b", re.I)
 UNCERTAIN = re.compile(
     r"[?？]|\b(?:not|no|never|yet|if|when|please|kindly|request\w*|remind\w*|pending|"
     r"awaiting|missing|needed|required|cancell?ed|failed|failure|rejected|void|draft|"
-    r"reschedule\w*|planned|expected|will|should|can|could|whether|unsuccessful\w*)\b", re.I)
+    r"reschedule\w*|planned|expected|will|should|can|could|whether|unsuccessful\w*|"
+    r"would|might|must|without|unless|until|once|unsent|false)\b", re.I)
 PICKUP = re.compile(r"\bsample\s+pick[- ]?up(?:\s+date)?\s*[:：]\s*(\d{4}-\d\d-\d\d)\b", re.I)
 DIRECT_PRICE = {
     quotes.HEADER_EVIDENCE: "QQ_QUOTATION_HEADER_VERIFIED",
@@ -88,6 +93,15 @@ def quote_prices(rows, projects, now):
     return prices
 
 
+def dispatch_statement(body, key):
+    """Require an affirmative original sentence, not a delivery keyword or a quoted thread."""
+    if (len(body) >= po_body.CUT or re.search(r"(?i)(?:original message|wrote:|\bfrom:|\bsubject:|>)", body)
+            or {item.upper() for item in po.AMEA.findall(body)} - {key}):
+        return False
+    return any(SENT_STATEMENT.search(sentence) and not UNCERTAIN.search(sentence)
+               for sentence in re.split(r"(?<=[.!?。？])\s+", body))
+
+
 def mail_facts(owner, jiin, projects, now):
     """Original owner Contract Ready establishes scope. Jiin provides PO evidence only."""
     starts, receipts, sent, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
@@ -110,7 +124,11 @@ def mail_facts(owner, jiin, projects, now):
                 counts["jiin_matched"] += 1
             elif _cell(row, "Source Account") == crm.ACCOUNT or not po.exact_sender(row, po.CSS):
                 continue
-            if re.search(ORDER, subject, re.I):
+            body = _cell(row, "Body Excerpt") if shared else ""
+            if shared and (po_body.PO_TOKEN.search(subject) or po_body.PO_TOKEN.search(body)):
+                counts[po_body.body_signal(body)] += 1
+                counts[po.document_evidence(subject, "", "PO")] += 1
+            if po_body.PO_TOKEN.search(subject):
                 counts["jiin_po" if shared else "owner_po"] += 1
             if UNCERTAIN.search(subject):
                 continue
@@ -118,7 +136,7 @@ def mail_facts(owner, jiin, projects, now):
                 starts[key] = min(starts.get(key, when), when)
             if RECEIVED.search(subject):
                 receipts[key].append(when)
-            if shared and SENT.search(subject):
+            if shared and (SENT.search(subject) or dispatch_statement(body, key)):
                 sent[key].append(when)
             if not shared:
                 for value in PICKUP.findall(subject):
@@ -141,6 +159,7 @@ def mail_facts(owner, jiin, projects, now):
         result[key] = fields
     print("ONGOING_MAIL", f"contracts={len(starts)}", f"jiin_matched={counts['jiin_matched']}",
           f"jiin_po={counts['jiin_po']}", f"owner_po={counts['owner_po']}")
+    print("ONGOING_JIIN_PO", *[f"{k}={v}" for k, v in sorted(counts.items()) if k.isupper()])
     return result
 
 
@@ -158,7 +177,7 @@ def read_evidence(token, board):
         return pages(path + "/records", token, query)
 
     mail = ["Mail Key", "Received At", "Direction", "From", "Subject", "In Reply To"]
-    shared = list(records(crm.TABLE, mail + ["Source Account", "Source Filter"]))
+    shared = list(records(crm.TABLE, mail + ["Source Account", "Source Filter", "Body Excerpt"]))
     total = jiin_crm_source_audit.summarize(shared)
     print(f"ONGOING_JIIN verified_rows={total}", flush=True)
     now = datetime.now(KST)

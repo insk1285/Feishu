@@ -68,6 +68,23 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY],
                          {"시작": "2026-12-11", "PO received": "2026-12-11"})
 
+    def test_jiin_dispatch_in_original_body(self):
+        owner = [notice("Contract Ready")]
+        for body, sent in [
+            ("We have sent the PO to the customer.", True),
+            ("The purchase order has been sent.", True),
+            ("Please confirm whether the PO has been sent.", False),
+            ("If we have sent the PO, disregard this.", False),
+            ("PO received and confirmed.", False),
+            ("Original message: We have sent the PO.", False),
+            ("We sent the PO for AMEA0000001.", False),
+            ("The PO was not sent.", False),
+            ("Please send the PO.", False),
+        ]:
+            shared = [notice("PO notification", True, **{"Body Excerpt": body})]
+            actual = ev.mail_facts(owner, shared, PROJECTS, NOW)
+            self.assertEqual(actual[KEY].get("PO sent", False), sent, body)
+
     def test_unique_latest_owner_verified_usd_only(self):
         self.assertEqual(ev.quote_prices([quote(), quote(**{"승인본 상태": "SUPERSEDED"})], PROJECTS, NOW),
                          {KEY: 2345.67})
