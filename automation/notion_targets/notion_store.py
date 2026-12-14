@@ -238,6 +238,8 @@ SCHEMA = {
         ("마지막 발송", "date", None), ("마지막 수신", "date", None),
         ("미회신 건수", "number", None), ("미회신 최장 대기(일)", "number", None), ("미회신 최근 제목", "rich_text", None),
         ("메일 갱신 시각", "date", None),
+        # 메일 원장에서 이 주소와 AMEA 번호로 주고받은 프로젝트 (target_mail_status.py)
+        ("고객 프로젝트", "relation", (T_PROJ, "고객 연락처")),
         # 읽기 전용 수식: 마지막 발송 뒤 지난 날 수 (보낸 적 없으면 빈칸). 매일 저절로 바뀌므로 쓰기 없음
         ("마지막 연락 후(일)", "formula", 'dateBetween(now(), prop("마지막 발송"), "days")'),
     ],
@@ -258,7 +260,7 @@ SCHEMA = {
     ],
 }
 # 역방향 연결 속성(근거)은 읽기만 하므로 타입표에 따로 둠
-BACK_PROPS = {T_CAND: {"근거": "relation"}, T_PROJ: {"근거": "relation"}}
+BACK_PROPS = {T_CAND: {"근거": "relation"}, T_PROJ: {"근거": "relation", "고객 연락처": "relation"}}
 
 
 def _state_in(states):
@@ -468,7 +470,7 @@ class Notion(TableBackend):
 
     def setup(self, log=print):
         """부모 페이지 아래에 DB 3개 생성. 이미 있는 DB·속성은 건너뜀 (여러 번 실행해도 안전)."""
-        for name in (T_CAND, T_PROJ, T_EVID):  # 연결 대상 DB가 먼저
+        for name in (T_PROJ, T_CAND, T_EVID):  # 연결 대상 DB가 먼저
             spec = SCHEMA[name]
             if name not in self.tables(refresh=True):
                 props = {n: self._prop_schema(ty, opt) for n, ty, opt in spec}
@@ -486,16 +488,19 @@ class Notion(TableBackend):
                     log(f"  속성 추가: {name}: {', '.join(missing)}")
                 else:
                     log(f"DB 있음: {name}")
-        # 연결의 역방향 속성 이름을 '근거'로 맞춤 (Notion이 'Related to …' 로 자동 생성)
-        evid = self.tid(T_EVID).replace("-", "")
-        for target in (T_CAND, T_PROJ):
+        # 연결의 역방향 속성 이름을 맞춤 (Notion이 'Related to …' 로 자동 생성)
+        for source, target, back in [(T_EVID, T_CAND, "근거"), (T_EVID, T_PROJ, "근거"),
+                                     (T_CAND, T_PROJ, "고객 연락처")]:
+            src = self.tid(source).replace("-", "")
             props = self._req("GET", f"/databases/{self.tid(target)}")["properties"]
-            if "근거" in props:
+            if back in props:
                 continue
+            known = set(BACK_PROPS.get(target, {})) | {n for n, _, _ in SCHEMA[target]}
             for pname, p in props.items():
-                if p.get("type") == "relation" and (p["relation"].get("database_id") or "").replace("-", "") == evid:
-                    self._req("PATCH", f"/databases/{self.tid(target)}", {"properties": {pname: {"name": "근거"}}})
-                    log(f"  역방향 연결 이름 변경: {target}.{pname} → 근거")
+                if (p.get("type") == "relation" and pname not in known
+                        and (p["relation"].get("database_id") or "").replace("-", "") == src):
+                    self._req("PATCH", f"/databases/{self.tid(target)}", {"properties": {pname: {"name": back}}})
+                    log(f"  역방향 연결 이름 변경: {target}.{pname} → {back}")
                     break
         self.setup_views(log)
         return self.tables(refresh=True)

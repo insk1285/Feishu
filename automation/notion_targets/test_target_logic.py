@@ -22,10 +22,10 @@ def ago(days):
     return (NOW - dt.timedelta(days=days)).isoformat()
 
 
-def row(mid, direction, days, frm, to, subject="Quote", cc="", table="CSS Git Ingest"):
+def row(mid, direction, days, frm, to, subject="Quote", cc="", table="CSS Git Ingest", amea=""):
     r = dict.fromkeys(tl.LEDGER_HEAD, "")
     r.update(canonical_key="imap:" + mid, source_table=table, message_id=mid, direction=direction,
-             received_at=ago(days), from_email=frm, recipient_to=to, cc=cc, subject=subject)
+             received_at=ago(days), from_email=frm, recipient_to=to, cc=cc, subject=subject, amea_numbers=amea)
     return [r[k] for k in tl.LEDGER_HEAD]
 
 
@@ -93,13 +93,44 @@ class RowUpdateTests(unittest.TestCase):
         self.assertEqual(tl.changes(cur, want), {"메일 상태": "답장 필요"})
 
 
+class CustomerLinkTests(unittest.TestCase):
+    P = {"AMEA0000001-1": "p1", "AMEA0000001-2": "p2", "AMEA0000002": "p3", "AMEA0000009": "p9"}
+
+    def index(self, *rows):
+        return tl.ProjectIndex(tl.ledger_messages([tl.LEDGER_HEAD, *rows]), {OWN})
+
+    def test_exact_outside_party_and_sub_projects(self):
+        idx = self.index(
+            row("<a>", "OUTBOUND", 9, OWN, "kim@lab.org", cc="boss@example.com, sales@example.com",
+                subject="Quotation AMEA0000001"),                                     # bare → all sub-projects
+            row("<b>", "INBOUND", 8, "lee@lab.org", OWN, subject="Re: data", amea="AMEA0000002"),
+            row("<c>", "OUTBOUND", 7, OWN, "park@x.org", subject="Statement",
+                amea="AMEA0000002;AMEA0000003;AMEA0000004;AMEA0000005"),             # lists too many projects
+            row("<d>", "OUTBOUND", 6, OWN, ", ".join(f"u{i}@m.org" for i in range(11)), subject="AMEA0000009"),
+        )
+        self.assertEqual(idx.projects("kim@lab.org", self.P), {"p1", "p2"})
+        self.assertEqual(idx.projects("lee@lab.org", self.P), {"p3"})
+        self.assertEqual(idx.projects("park@x.org", self.P), set())
+        self.assertEqual(idx.projects("u1@m.org", self.P), set())                    # mass mail
+        self.assertEqual(idx.projects("sales@example.com", self.P), set())            # our own domain
+        self.assertEqual(idx.projects("@lab.org", self.P), set())                     # never by domain
+        sub = self.index(row("<e>", "OUTBOUND", 5, OWN, "kim@lab.org", amea="AMEA0000001-2"))
+        self.assertEqual(sub.projects("kim@lab.org", self.P), {"p2"})
+
+    def test_customer_fields_keep_manual_links_and_respect_exclusion(self):
+        self.assertEqual(tl.customer_fields("후보", ["m"], {"p1"}), {"고객 프로젝트": ["m", "p1"], "상태": "고객"})
+        self.assertEqual(tl.customer_fields("제외", [], {"p1"}), {"고객 프로젝트": ["p1"]})
+        self.assertEqual(tl.customer_fields("Target", ["m"], set()), {"고객 프로젝트": ["m"]})
+        self.assertEqual(tl.customer_fields("Target", [], {"p1"}, auto_state=False), {"고객 프로젝트": ["p1"]})
+
+
 class EndToEndTests(unittest.TestCase):
     """target_mail_status.main with fake Sheets modules and a fake Notion."""
 
     def run_main(self, notion, argv=()):
         fakes = {
             "incremental_sync": types.SimpleNamespace(authorize=lambda: object()),
-            "canonical_mail_reader": types.SimpleNamespace(read_canonical_rows=lambda s: LEDGER),
+            "canonical_mail_reader": types.SimpleNamespace(read_canonical_rows=lambda s: globals()["LEDGER"]),
             "unanswered_auto": types.SimpleNamespace(OUTPUT="Unanswered Emails Auto", table=lambda s, tab, col, end: [
                 {"waiting_days": "5일", "from_email": "kim@lab.org", "subject": "Re: Quote"}]),
         }
@@ -134,6 +165,17 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("rows_changed=3", log)
         self.assertNotIn("kim@lab.org", log)                              # public logs: counts only
         self.assertIn("rows_changed=0", self.run_main(self.n))
+
+    def test_links_customer_projects(self):
+        pid = self.n.create(N.T_PROJ, [{"프로젝트명": "AMEA0000001-1 Study", "AMEA": "AMEA0000001-1"}])[0]["record_id"]
+        extra = row("<9>", "OUTBOUND", 4, OWN, "park@new.org", subject="Contract AMEA0000001")
+        with mock.patch(__name__ + ".LEDGER", LEDGER + [extra]):
+            log = self.run_main(self.n)
+        park = self.fields("park@new.org")
+        self.assertEqual((park["상태"], park["고객 프로젝트"]), ("고객", [pid]))
+        self.assertFalse(self.fields("kim@lab.org").get("고객 프로젝트"))
+        self.assertIn("linked=1", log)
+        self.assertNotIn("AMEA0000001", log)
 
     def test_dry_run_writes_nothing(self):
         log = self.run_main(self.n, ["--dry-run"])
