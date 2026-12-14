@@ -368,6 +368,15 @@ def main():
         quality["cust_" + ("ok" if r["customer_name"] else "blank")] += 1
         quality["svc_" + r["service"].replace(" ", "_")] += 1
         quality["stage_" + r["current_stage"].replace(" ", "_")] += 1
+    stages_of = collections.defaultdict(set)
+    for r in new_tl:
+        stages_of[r["project_id"]].add(r["stage"])
+    for r in new_dash:
+        if r["current_stage"] == "Completed":
+            seen = stages_of[r["project_id"]]
+            quality["completed_month_" + r["project_id"][4:10]] += 1
+            quality["completed_with_" + ("data" if "Data ready" in seen else "sample" if seen & {
+                "Sample QC review", "Library preparation"} else "only_" + str(len(seen)))] += 1
     print("CSS_PROJECT_LEDGER_NEW_ROWS " + " ".join(f"{k}={v}" for k, v in sorted(quality.items())))
     if mode != "apply":
         return 0
