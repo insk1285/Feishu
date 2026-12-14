@@ -55,11 +55,18 @@ class OngoingPlanTests(unittest.TestCase):
         update = op.plan([board(**{"Current Stage": "SIF requested"})], [page()], po)[1][0][1]
         self.assertEqual((update["진행 상태"], update["PO received"], update["PO sent"]),
                          ("PO received", "2026-12-10", True))
-        # an existing value (manual or earlier) is never replaced
-        for current in ("Quot Issued", "Hold"):
-            updates = op.plan([board(**{"Current Stage": "Library preparation", **reported})],
-                              [page(**{"진행 상태": current})], po)[1]
-            self.assertNotIn("진행 상태", updates[0][1] if updates else {}, current)
+        # milestones move forward only; values outside the milestone list are never replaced
+        lab = board(**{"Current Stage": "Library preparation", **reported})
+        for current, expected in [("Quot Issued", "Sample Sent"), ("PO received", "Sample Sent"),
+                                  ("Hold", None), ("CSS만료", None), ("State Confirm", None),
+                                  ("Sample Sent", None)]:
+            updates = op.plan([lab], [page(**{"진행 상태": current})], po)[1]
+            self.assertEqual((updates[0][1] if updates else {}).get("진행 상태"), expected, current)
+        sif = board(**{"Current Stage": "SIF requested"})
+        self.assertEqual(op.plan([sif], [page(**{"진행 상태": "Quot Issued"})], po)[1][0][1]["진행 상태"],
+                         "PO received")
+        self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Quot Issued"})])[1][0][1])
+        self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Sample Sent"})], po)[1][0][1])
 
     def test_invalid_stale_conflicting_and_duplicate_keys_are_skipped(self):
         for fields, counter in [
@@ -84,7 +91,8 @@ class OngoingPlanTests(unittest.TestCase):
         old = page(**{"진행 상황": "  담당자 메모\n둘째 줄\n", "진행 상태": "PO received", "고객명": "Manual",
                       "프로젝트명": "Name", "Service": "WES", "USD": 5, "Forecast": True})
         changes = op.plan([row], [old])[1][0][1]
-        self.assertEqual(changes, {"소속 기관": "Lab", "진행 상황": "[Feishu] 진행 중 · Sample Sent · 42.5%\n  담당자 메모\n둘째 줄\n"})
+        self.assertEqual(changes, {"소속 기관": "Lab", "진행 상태": "Sample Sent",  # PO received → forward
+                                   "진행 상황": "[Feishu] 진행 중 · Sample Sent · 42.5%\n  담당자 메모\n둘째 줄\n"})
         old["fields"].update(changes)
         row["Progress %"] = 85
         self.assertEqual(op.plan([row], [old])[1], [
