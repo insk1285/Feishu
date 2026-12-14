@@ -230,7 +230,8 @@ def main():
         print("PREPAYMENT_PLAN", f"mode={args.mode} source={len(source)} existing={len(existing)}",
               f"create={len(creates)} update={len(updates)}",
               " ".join(f"{cls[c]}={sum(r['분류'] == c for r in source)}" for c in CLASSES),
-              " ".join(f"check_{chk[c]}={sum(r['확인'] == c for r in source)}" for c in CHECKS))
+              " ".join(f"check_{chk[c]}={sum(r['확인'] == c for r in source)}" for c in CHECKS),
+              f"invoice_dated={sum(bool(r['송장일']) for r in source)} paid_dated={sum(bool(r['입금일']) for r in source)}")
         if args.mode != "apply":
             return 0
         notion.step = "write"
