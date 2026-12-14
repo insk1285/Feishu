@@ -17,6 +17,34 @@ def page(**fields):
     return {"record_id": "row", "fields": {"AMEA No.": KEY, "Sync": True, **fields}}
 
 
+class PrepaymentTests(unittest.TestCase):
+    def fields(self, prepay=None, **row):
+        create, = op.plan([board(**row)], [], prepay=prepay)[0]
+        return {k: create.get(k) for k in ("Prepayment", "SIF 승인", "Prepayment 대기")}
+
+    def test_prepaid_project_waits_until_sif_approved(self):
+        waiting = self.fields({KEY: "미사용"}, **{"Current Stage": "SIF requested"})
+        self.assertEqual(waiting, {"Prepayment": "미사용", "SIF 승인": None, "Prepayment 대기": True})
+        for stage in ("SIF approved", "Sample QC review", "Library preparation", "Data ready"):
+            self.assertEqual(self.fields({KEY: "미사용"}, **{"Current Stage": stage})["Prepayment 대기"], None)
+        approved = self.fields({KEY: "일부 사용"}, **{"Current Stage": "SIF received", "SIF State": "APPROVED"})
+        self.assertEqual(approved, {"Prepayment": "일부 사용", "SIF 승인": True, "Prepayment 대기": None})
+
+    def test_labels_from_board_flag_and_drawn_prepayments(self):
+        self.assertEqual(self.fields(None, **{"Current Stage": "SIF received", "Prepayment": "YES"})["Prepayment 대기"], True)
+        self.assertEqual(self.fields({KEY: "선결제 차감"}, **{"Current Stage": "SIF received"}),
+                         {"Prepayment": "선결제 차감", "SIF 승인": None, "Prepayment 대기": None})
+        self.assertEqual(self.fields({KEY: "취소"}, **{"Current Stage": "SIF received"})["Prepayment 대기"], None)
+        self.assertEqual(self.fields(None, **{"Current Stage": "SIF received"}),
+                         {"Prepayment": None, "SIF 승인": None, "Prepayment 대기": None})
+
+    def test_approval_reopens_a_hidden_row(self):
+        old = page(**{"Prepayment": "미사용", "SIF 승인": False, "Prepayment 대기": True})
+        _, updates, _ = op.plan([board(**{"Current Stage": "SIF approved"})], [old], prepay={KEY: "미사용"})
+        changes = updates[0][1]
+        self.assertEqual((changes["SIF 승인"], changes["Prepayment 대기"]), (True, False))
+
+
 class OngoingPlanTests(unittest.TestCase):
     def test_active_projection_and_repeat(self):
         rows = [board(**{"USD": 1, "PO Evidence": "REPORT_STATEMENT_INFERRED",
@@ -37,7 +65,7 @@ class OngoingPlanTests(unittest.TestCase):
                            "Progress %": "NaN", "Current Stage": "Sample\nQC"})
             create = op.plan([row], [])[0][0]
             self.assertEqual(create, {"AMEA No.": KEY, "Sync": True, "프로젝트명": expected,
-                                      "진행 상황": "[Feishu] 진행 중 · Sample QC"})
+                                      "SIF 승인": True, "진행 상황": "[Feishu] 진행 중 · Sample QC"})
         for option in op.SERVICES:
             self.assertEqual(op.plan([board(Service=option)], [])[0][0]["Service"], option)
 
@@ -104,7 +132,7 @@ class OngoingPlanTests(unittest.TestCase):
         old = page(**{"진행 상황": "  담당자 메모\n둘째 줄\n", "진행 상태": "PO received", "고객명": "Manual",
                       "프로젝트명": "Name", "Service": "WES", "USD": 5, "Forecast": True})
         changes = op.plan([row], [old])[1][0][1]
-        self.assertEqual(changes, {"소속 기관": "Lab", "진행 상태": "Sample Sent",  # PO received → forward
+        self.assertEqual(changes, {"소속 기관": "Lab", "진행 상태": "Sample Sent", "SIF 승인": True,  # PO received → forward
                                    "진행 상황": "[Feishu] 진행 중 · Sample Sent · 42.5%\n  담당자 메모\n둘째 줄\n"})
         old["fields"].update(changes)
         row["Progress %"] = 85

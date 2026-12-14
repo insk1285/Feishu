@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 import feishu_projects
 import notion_store as N
-from ongoing_plan import SERVICES, STATUSES, plan
+from ongoing_plan import PREPAY_LABELS, SERVICES, STATUSES, plan
 from ongoing_evidence import read_evidence
 
 TITLE = "1. On-going Projects"
@@ -19,13 +19,19 @@ COLUMNS = {
     "고객명": ("rich_text", 124), "USD": ("number", 100), "PO received": ("date", 119),
     "PO sent": ("checkbox", 94), "Sync": ("checkbox", 79), "Forecast": ("checkbox", 97),
     "Sample Pickup": ("date", 149), "진행 상황": ("rich_text", 200),
+    "Prepayment": ("select", 120), "SIF 승인": ("checkbox", 90), "Prepayment 대기": ("checkbox", 120),
 }
+PREPAY_TITLE = "2. Prepayments"
+# Several prepayment invoices on one quote: show the one that needs attention first.
+PREPAY_RANK = ("미입금", "미사용", "일부 사용", "사용 완료", "취소")
 QUICK = ("시작", "소속 기관", "PO received", "Service", "진행 상태", "Forecast")
 OPTIONS = {
     "진행 상태": (STATUSES, "yellow brown default blue green red orange"),
     "Service": (SERVICES, "blue red default pink purple yellow orange green gray brown "
                           "yellow red yellow pink default pink orange brown orange red purple gray"),
+    "Prepayment": (PREPAY_LABELS, "red gray yellow green default blue purple"),
 }
+WAITING = "Prepayment 대기"
 
 
 def schema():
@@ -41,13 +47,19 @@ def views(props):
     def pid(name):
         return props[name]["id"]
 
+    table = {"type": "table", "frozen_column_index": -1, "properties": [
+        {"property_id": pid(name), "visible": name != "Sample Pickup", "width": width}
+        for name, (_, width) in COLUMNS.items()]}
     return {
+        # Prepaid projects waiting for SIF approval are hidden here and listed apart.
         "표": {
-            "configuration": {"type": "table", "frozen_column_index": -1, "properties": [
-                {"property_id": pid(name), "visible": name != "Sample Pickup", "width": width}
-                for name, (_, width) in COLUMNS.items()
-            ]},
+            "configuration": table,
             "quick_filters": {name: {} for name in QUICK},
+            "filter": {"property": WAITING, "checkbox": {"equals": False}},
+        },
+        WAITING: {
+            "configuration": table,
+            "filter": {"property": WAITING, "checkbox": {"equals": True}},
         },
         "캘린더": {
             "configuration": {"type": "calendar", "date_property_id": pid("Sample Pickup")},
@@ -63,6 +75,7 @@ class OngoingNotion(N.Notion):
         super().__init__(token, parent_page)
         self.types[TITLE] = {k: v[0] for k, v in COLUMNS.items()}
         self.step = "parent"
+        self.absent = set()
 
     # This tracker stores calendar days, without an instant or a time-zone shift.
     def _to_prop(self, ty, v):
@@ -113,11 +126,22 @@ class OngoingNotion(N.Notion):
         self.step = "validate_schema"
         meta = self._req("GET", f"/databases/{db}")
         props = meta["properties"]
+        absent = [k for k in COLUMNS if k not in props]
         if (meta.get("public_url") or meta.get("archived") or meta.get("in_trash")
-                or any(props.get(k, {}).get("type") != ty for k, (ty, _) in COLUMNS.items())):
+                or any(props[k].get("type") != ty for k, (ty, _) in COLUMNS.items() if k in props)):
             raise N.StoreError("unexpected or public destination")
+        if absent and apply:
+            self.step = "add_columns"
+            full = schema()
+            self._req("PATCH", f"/databases/{db}", {"properties": {k: full[k] for k in absent}})
+            props = self._req("GET", f"/databases/{db}")["properties"]
+        elif absent:
+            print(f"ONGOING_SCHEMA_PENDING columns={len(absent)}")  # plan mode: added on apply
+            self.absent = set(absent)
+            print(f"ONGOING_SCHEMA created=0 columns={len(props)}")
+            return True
         for name, (labels, colors) in OPTIONS.items():
-            have = props[name]["select"]["options"]
+            have = props[name]["select"].get("options", [])
             missing = [(label, color) for label, color in zip(labels, colors.split(), strict=True)
                        if label not in {o["name"] for o in have}]
             if missing and apply:
@@ -141,6 +165,7 @@ class OngoingNotion(N.Notion):
         existing = [self._req("GET", f"/views/{vid}", version=N.VIEWS_VERSION) for vid in self._views(db)]
         missing = 0
         columns = shortcuts = calendar_filter = 0
+        reused = False
         for name, spec in views(props).items():
             kind = spec["configuration"]["type"]
             found = [v for v in existing if v["name"] == name]
@@ -148,11 +173,19 @@ class OngoingNotion(N.Notion):
                 raise N.StoreError("duplicate view")
             if found and not is_new:
                 view = found[0]
+                if spec.get("filter") and not view.get("filter"):
+                    if apply:
+                        self.step = "filter_" + name
+                        view = self._req("PATCH", "/views/" + view["id"], {"filter": spec["filter"]},
+                                         version=N.VIEWS_VERSION)
+                    else:
+                        missing += 1
             elif not apply:
                 missing += 1
                 continue
-            elif kind == "table" and len(existing) == 1 and existing[0]["type"] == "table" and (
+            elif kind == "table" and not reused and len(existing) == 1 and existing[0]["type"] == "table" and (
                     is_new or existing[0]["name"] in ("Default view", "기본 보기", "")):
+                reused = True  # Notion's own first view becomes the first table, once
                 self.step = "default_table"
                 view = self._req("PATCH", "/views/" + existing[0]["id"],
                                  {"name": name, **spec}, version=N.VIEWS_VERSION)
@@ -164,7 +197,7 @@ class OngoingNotion(N.Notion):
             if not found or is_new:
                 view = self._req("GET", "/views/" + view["id"], version=N.VIEWS_VERSION)
             config = view.get("configuration") or {}
-            if kind == "table":
+            if kind == "table" and name == "표":
                 columns = len(config.get("properties") or [])
                 shortcuts = len(view.get("quick_filters") or {})
             else:
@@ -173,7 +206,7 @@ class OngoingNotion(N.Notion):
                     or (kind == "calendar" and unquote(config.get("date_property_id", "")) !=
                         unquote(props["Sample Pickup"]["id"]))):
                 raise N.StoreError("view mismatch")
-        print(f"ONGOING_VIEWS ready={2 - missing} missing={missing} columns={columns} "
+        print(f"ONGOING_VIEWS ready={len(views(props)) - missing} missing={missing} columns={columns} "
               f"quick_filters={shortcuts} calendar_filter={calendar_filter}")
 
     def rows(self):
@@ -187,20 +220,42 @@ class OngoingNotion(N.Notion):
                 r.get("type") != "text" or r.get("href") or
                 any(v and v != "default" for v in r.get("annotations", {}).values()) for r in note)
             yield {"record_id": pg["id"], "protected_note": protected,
-                   "fields": {k: self._from_prop(props[k]) for k in COLUMNS}}
+                   "fields": {k: self._from_prop(props[k]) for k in COLUMNS if k in props}}
 
 
-def sync(notion, board, apply=False, evidence=None):
+def prepayment_labels(notion):
+    """AMEA -> Prepayment label from my '2. Prepayments' table (empty if it does not exist)."""
+    db = notion._children_dbs().get(PREPAY_TITLE)
+    if not db:
+        return {}
+    own, drawn = {}, set()
+    for pg in notion.pages(f"/databases/{db}/query", query=True):
+        if pg.get("archived") or pg.get("in_trash"):
+            continue
+        f = {k: N.Notion._from_prop(v) for k, v in pg["properties"].items()}
+        if f.get("Sync") is not True:
+            continue
+        key, label = str(f.get("AMEA No.") or "").strip().upper(), f.get("분류")
+        if key and label in PREPAY_RANK:
+            if key not in own or PREPAY_RANK.index(label) < PREPAY_RANK.index(own[key]):
+                own[key] = label
+        if label != "취소":
+            drawn.update(x.strip().upper() for x in str(f.get("사용 프로젝트") or "").split(",") if x.strip())
+    return {**{k: "선결제 차감" for k in drawn}, **own}
+
+
+def sync(notion, board, apply=False, evidence=None, prepay=None):
     if not board:
         raise N.StoreError("empty Feishu input")
     notion.step = "parent"
     exists = notion.prepare(apply)
     notion.step = "read_projects"
     rows = list(notion.rows()) if exists else []
-    creates, updates, stats = plan(board, rows, evidence)
+    creates, updates, stats = plan(board, rows, evidence, prepay)
     changes = creates + [fields for _, fields in updates]
     for name, field in (("start", "시작"), ("usd", "USD"), ("received", "PO received"),
-                        ("sent", "PO sent"), ("pickup", "Sample Pickup"), ("forecast", "Forecast")):
+                        ("sent", "PO sent"), ("pickup", "Sample Pickup"), ("forecast", "Forecast"),
+                        ("prepayment", "Prepayment"), ("sif", "SIF 승인"), ("waiting", "Prepayment 대기")):
         stats[name] = sum(field in fields for fields in changes)
     print("ONGOING_PLAN", f"existing={len(rows)}", " ".join(f"{k}={v}" for k, v in stats.items()), flush=True)
     if not apply:
@@ -222,7 +277,7 @@ def sync(notion, board, apply=False, evidence=None):
         missing = sum(rid not in index for rid, _ in expected)
         different = sum(any(index[rid].get(k) != v for k, v in fields.items())
                         for rid, fields in expected if rid in index)
-        add, edit, _ = plan(board, after, evidence)
+        add, edit, _ = plan(board, after, evidence, prepay)
         if not (missing or different or add or edit):
             break
         print(f"ONGOING_READBACK missing={missing} different={different} pending={len(add) + len(edit)}")
@@ -236,7 +291,8 @@ def sync(notion, board, apply=False, evidence=None):
                                         ("org", "소속 기관"), ("customer", "고객명"),
                                         ("start", "시작"), ("usd", "USD"), ("received", "PO received"),
                                         ("sent", "PO sent"), ("pickup", "Sample Pickup"),
-                                        ("forecast", "Forecast"))))
+                                        ("forecast", "Forecast"), ("prepayment", "Prepayment"),
+                                        ("waiting", "Prepayment 대기"))))
 
 
 def main():
@@ -267,7 +323,9 @@ def main():
             publish(notion, samples)
             return 0
         evidence = read_evidence(token, board)
-        sync(notion, board, args.mode == "apply", evidence)
+        notion.step = "read_prepayments"
+        prepay = prepayment_labels(notion)
+        sync(notion, board, args.mode == "apply", evidence, prepay)
     except Exception as exc:
         # Notion HTTP messages can contain project data. Log only the stage and status.
         match = re.match(r"Notion 오류 (\d{3}) ", str(exc))

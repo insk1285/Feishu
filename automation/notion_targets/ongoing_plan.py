@@ -41,6 +41,15 @@ NAME_SERVICE = (
     (r"\bRRBS\b", "RRBS"),
 )
 LANES = {ACTIVE: "진행 중", PAYMENT: "결제 확인", ARCHIVE: "보관"}
+# Prepayment of the project's own quote ('2. Prepayments' 분류), a project that draws on
+# another quote's prepayment, or a board prepayment flag outside my Prepayments table.
+PREPAY_LABELS = ("미입금", "미사용", "일부 사용", "사용 완료", "취소", "선결제 차감", "선결제")
+# A prepaid project is paid at creation but often waits for samples. It stays hidden
+# ('Prepayment 대기') until its SIF is approved; then it is managed like any project.
+PREPAY_WAITING = {"미입금", "미사용", "일부 사용", "사용 완료", "선결제"}
+AFTER_SIF = {"sif approved", "sample received", "samples received", "sample qc review", "sample qc issue",
+             "sample qc completed", "library preparation", "data ready", "final report ready",
+             "statement confirmation", "completed"}
 PREFIX = "[Feishu] "
 
 
@@ -138,7 +147,22 @@ def _progress(row, lane, previous):
     return line + ("\n" + previous if previous else "")
 
 
-def plan(board_rows, notion_rows, evidence=None):
+def sif_approved(row, lane):
+    """SIF approved, or the project already moved past it."""
+    stage = _stage_key(_cell(row, "Current Stage"))
+    return (lane != ACTIVE or _cell(row, "SIF State").upper() == "APPROVED"
+            or stage in AFTER_SIF or stage in LAB_STAGES
+            or _STAGE.get(stage) in ("Sample Sent", "Date release", "State Confirm"))
+
+
+def prepayment_fields(row, key, lane, prepay):
+    label = (prepay or {}).get(key) or ("선결제" if _cell(row, "Prepayment").upper() == "YES" else None)
+    approved = sif_approved(row, lane)
+    return {"Prepayment": label, "SIF 승인": approved,
+            "Prepayment 대기": bool(label in PREPAY_WAITING and not approved)}
+
+
+def plan(board_rows, notion_rows, evidence=None, prepay=None):
     """Return new fields, (page ID, changed fields) pairs and aggregate counts."""
     stats = dict.fromkeys(("board", "active", "invalid", "conflicts", "duplicates",
                            "stale", "inactive", "paused", "unchanged", "note_limit", "protected_note"), 0)
@@ -206,6 +230,10 @@ def plan(board_rows, notion_rows, evidence=None):
             for name in ("PO sent", "Forecast"):
                 if facts.get(name) is True and old.get(name) is not True:
                     changes[name] = True
+        # Machine-owned: recomputed on every run.
+        for name, value in prepayment_fields(row, key, lane, prepay).items():
+            if (old.get(name) or None) != (value or None):
+                changes[name] = value
         previous = text_of(old.get("진행 상황"))
         progress = _progress(row, lane, previous)
         if record and record.get("protected_note"):
