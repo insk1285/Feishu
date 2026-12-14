@@ -238,6 +238,8 @@ SCHEMA = {
         ("마지막 발송", "date", None), ("마지막 수신", "date", None),
         ("미회신 건수", "number", None), ("미회신 최장 대기(일)", "number", None), ("미회신 최근 제목", "rich_text", None),
         ("메일 갱신 시각", "date", None),
+        # 읽기 전용 수식: 마지막 발송 뒤 지난 날 수 (보낸 적 없으면 빈칸). 매일 저절로 바뀌므로 쓰기 없음
+        ("마지막 연락 후(일)", "formula", 'dateBetween(now(), prop("마지막 발송"), "days")'),
     ],
     T_PROJ: [
         ("프로젝트명", "title", None), ("서비스", "multi_select", SERVICES),
@@ -293,6 +295,9 @@ VIEWS = {
          [{"property": "미회신 최장 대기(일)", "direction": "descending"}]),
         ("우선순위 A · 보낸 적 없음", _priority_never_sent(["A+", "A"]), [{"property": "기관", "direction": "ascending"}]),
         ("우선순위 B · 보낸 적 없음", _priority_never_sent(["B"]), [{"property": "기관", "direction": "ascending"}]),
+        ("연락 오래된 순", {"and": [{"property": "마지막 발송", "date": {"is_not_empty": True}},
+                                    {"property": "상태", "select": {"does_not_equal": "제외"}}]},
+         [{"property": "마지막 발송", "direction": "ascending"}]),
         ("우선순위 A · 연락 이력 있음", {"and": [
             {"or": [{"property": "우선순위", "select": {"equals": p}} for p in ("A+", "A")]},
             {"property": "메일 상태", "select": {"does_not_equal": MAIL_STATUS["never_sent"]}},
@@ -399,6 +404,8 @@ class Notion(TableBackend):
             return {"url": (v.get("link") if isinstance(v, dict) else v) or None}
         if ty == "relation":
             return {"relation": [{"id": x} for x in (v or [])]}
+        if ty == "formula":
+            raise StoreError("수식 열은 쓸 수 없습니다")
         raise StoreError(f"지원하지 않는 속성 타입: {ty}")
 
     @staticmethod
@@ -415,6 +422,8 @@ class Notion(TableBackend):
             return _iso_to_ms((v or {}).get("start"))
         if ty == "relation":
             return [x["id"] for x in v or []]
+        if ty == "formula":
+            return (v or {}).get((v or {}).get("type"))
         return v  # number, checkbox, url
 
     def _props(self, table_name, fields):
@@ -450,6 +459,8 @@ class Notion(TableBackend):
             return {"number": {"format": "number"}}
         if ty == "relation":
             return {"relation": {"database_id": self.tid(opt[0]), "type": "dual_property", "dual_property": {}}}
+        if ty == "formula":
+            return {"formula": {"expression": opt}}
         return {ty: {}}
 
     def setup(self, log=print):
