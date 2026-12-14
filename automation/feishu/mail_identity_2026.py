@@ -199,7 +199,7 @@ def load_references():
         "leads": read_legacy_leads(session),
         "quotes": quote_sources["SFDC Quote Export"],
         "quote_portfolio": quote_sources["Quote Portfolio"],
-        "projects": req_sheet(session, CSS_SHEET, "CSS Project Dashboard", 700),
+        "projects": req_sheet(session, CSS_SHEET, "CSS Project Dashboard", 3000),
     }
     if not source["contacts"] or not source["projects"]:
         raise SafeError("IDENTITY_REFERENCE_TABLE_EMPTY")

@@ -28,7 +28,7 @@ module.exports=async function handler(req,res){
     // and SIF evidence. Optional source failures must never create fake matches.
     const cssProjectPromise=(async()=>{
       try{
-        const qqRanges=["'CSS Project Dashboard'!A1:AK500","'CSS Contract-SIF Tracker'!A1:AJ700"];
+        const qqRanges=["'CSS Project Dashboard'!A1:AK3000","'CSS Contract-SIF Tracker'!A1:AJ700"];
         const url='https://sheets.googleapis.com/v4/spreadsheets/'+QQ_SHEET+'/values:batchGet?'+
           qqRanges.map(x=>'ranges='+encodeURIComponent(x)).join('&');
         const response=await fetch(url,{

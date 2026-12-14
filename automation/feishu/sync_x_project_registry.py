@@ -24,8 +24,8 @@ def source_rows():
     session=sheets_session()
     sources={}
     for book,name,limit in [
-        (CSS_SHEET,"CSS Project Dashboard",800),
-        (CSS_SHEET,"CSS Project Timeline",6000),
+        (CSS_SHEET,"CSS Project Dashboard",3000),
+        (CSS_SHEET,"CSS Project Timeline",20000),
         (UNIFIED_SHEET,"BI Project Lifecycle Overview",450),
         (UNIFIED_SHEET,"Feishu Latest Online",300),
         (UNIFIED_SHEET,"Feishu Latest Outstanding",550),

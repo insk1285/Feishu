@@ -196,7 +196,7 @@ def main():
             return [dict(zip(headers, row)) for row in values[1:]
                     if any(str(v).strip() for v in row)]
         cursor = read_named("QQ Backfill Cursor", "A1:E30")
-        projects = read_named("CSS Project Dashboard", "A1:AK1500")
+        projects = read_named("CSS Project Dashboard", "A1:AK3000")
         tracker = read_named("CSS Contract-SIF Tracker", "A1:AJ1500")
         ingest = load_ingest_subset(
             session, SHEET, source_relevant_keys(qq, css, extracted))

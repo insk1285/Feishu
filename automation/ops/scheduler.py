@@ -113,6 +113,8 @@ SCHEDULE = {
     "notion-target-mail-status.yml": ["20,50 * * * *"],
     "notion-ongoing-projects.yml": ["28,58 * * * *"],
     "notion-daily-digest.yml": ["0 23 * * *"],
+    # 20 minutes before feishu-sources-unified (:25), which builds the board from these tabs
+    "css-project-dashboard-ledger.yml": ["5 0,3,6,9,12,15,18,21 * * *"],
 }
 
 # Workflows that branch on the event or need inputs to act like a cron tick.
@@ -152,6 +154,7 @@ DISPATCH = {
     "css-recurring-sources-watchdog.yml": {"apply_stale_writer": "true"},
     "notion-ongoing-projects.yml": {"mode": "apply"},
     "notion-daily-digest.yml": {"dry_run": "false"},
+    "css-project-dashboard-ledger.yml": {"mode": "apply"},
 }
 BOT = "github-actions[bot]"
 
