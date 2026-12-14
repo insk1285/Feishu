@@ -32,16 +32,17 @@ class ForecastTests(unittest.TestCase):
 
     @patch("ongoing_forecast.request")
     def test_view_and_pagination_required(self, request):
-        first = {"code": 0, "data": {"items": [{"fields": ROW}], "has_more": True, "page_token": "next"}}
-        last = {"code": 0, "data": {"items": [], "has_more": False}}
+        first = {"items": [{"fields": ROW}], "has_more": True, "page_token": "next"}
+        last = {"items": [], "has_more": False}
         request.side_effect = [first, last]
         self.assertEqual(forecast.read_forecast("test", URL, [], {KEY}), {KEY})
         for call in request.call_args_list:
-            method, path = call.args
-            self.assertEqual(method, "GET")
+            path, = call.args
+            self.assertNotIn("body", call.kwargs)
             self.assertEqual(parse_qs(urlsplit(path).query)["view_id"], ["vewTest"])
-        request.side_effect = [first, {"code": 1254302}]
+        request.side_effect = [first, RuntimeError("HTTP_STATUS_400_FEISHU_CODE_91403"), {"sheets": []}]
         self.assertFalse(forecast.read_forecast("test", URL, [], {KEY}))
+        self.assertEqual(forecast.error_code(RuntimeError("secret")), "RuntimeError")
 
     def test_one_way_checkbox_and_pause(self):
         evidence = {KEY: {"Forecast": True}}

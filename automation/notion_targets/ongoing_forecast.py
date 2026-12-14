@@ -5,9 +5,9 @@ import re
 from urllib.parse import urlencode
 
 from ongoing_plan import _cell
-from base_readonly_probe import SafeFeishuHTTPError, request
 from contract_po_tracker import AMEA, H_PROJECT
 from project_data_checks import AMEA_RE
+from two_sheets_readonly import request
 
 VIEW_LINK = re.compile(
     r"https://ocnz4cb25scn\.jp\.feishu\.cn/sheets/([a-zA-Z0-9]+)"
@@ -25,10 +25,7 @@ def view_rows(token, url):
              "field_names": json.dumps(["Sales", "Contract No.", "Project Name"])}
     seen = set()
     while True:
-        reply = request("GET", path + "?" + urlencode(query), token=token, safe_http_errors=True)
-        if reply.get("code") != 0:
-            raise SafeFeishuHTTPError(200, reply.get("code"))
-        data = reply["data"]
+        data = request(path + "?" + urlencode(query), token=token)
         for item in data.get("items") or []:
             yield item["fields"]
         if not data["has_more"]:
@@ -71,12 +68,26 @@ def forecast_keys(rows, sif_rows, projects):
     return found
 
 
+def error_code(exc):
+    # The Sheets and Base APIs use different numeric error namespaces.
+    if re.fullmatch(r"(?:HTTP_STATUS_\d{3}_)?FEISHU_CODE_(?:\d+|UNKNOWN|UNPARSEABLE)", str(exc)):
+        return str(exc)
+    return type(exc).__name__
+
+
 def read_forecast(token, url, sif_rows, projects):
     # An unavailable view cannot authorize a partial page of matches or clear a check.
     try:
         return forecast_keys(view_rows(token, url), sif_rows, projects)
-    except SafeFeishuHTTPError as exc:
-        print(f"ONGOING_FORECAST_UNAVAILABLE http={exc.status} code={exc.provider_code}")
     except (KeyError, ValueError, RuntimeError, OSError) as exc:
-        print(f"ONGOING_FORECAST_UNAVAILABLE error={type(exc).__name__}")
+        print(f"ONGOING_FORECAST_UNAVAILABLE error={error_code(exc)}")
+        match = VIEW_LINK.fullmatch(url.strip())
+        if match:
+            book, table, _ = match.groups()
+            try:
+                meta = request(f"/open-apis/sheets/v3/spreadsheets/{book}/sheets/query", token=token)
+                present = any(s.get("sheet_id") == table for s in meta.get("sheets", []))
+                print(f"ONGOING_FORECAST_SHEETS readable=1 table_present={int(present)}")
+            except (RuntimeError, OSError) as failure:
+                print(f"ONGOING_FORECAST_SHEETS readable=0 error={error_code(failure)}")
     return set()
