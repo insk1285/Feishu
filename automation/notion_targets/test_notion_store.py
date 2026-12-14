@@ -100,6 +100,9 @@ class NotionStoreTests(unittest.TestCase):
         cand = next(d for d in n.dbs.values() if d["title"] == N.T_CAND)["props"]
         self.assertIn("근거", cand)
         self.assertIn("미회신 건수", cand)
+        self.assertEqual(cand["마지막 연락 후(일)"]["formula"]["expression"],
+                         'dateBetween(now(), prop("마지막 발송"), "days")')
+        self.assertEqual(N.Notion._from_prop({"type": "formula", "formula": {"type": "number", "number": 12}}), 12)
         self.assertLess(n.calls - calls, 12 + sum(2 + len(v) for v in N.VIEWS.values()))  # 뷰 목록·이름 확인 포함
 
     def test_setup_adds_missing_columns_to_existing_database(self):
@@ -159,7 +162,7 @@ class NotionStoreTests(unittest.TestCase):
             else:
                 self.assertIn(f["property"], props)
                 ty = props[f["property"]]["type"]
-                self.assertIn(ty, f)
+                self.assertIn(ty if ty != "formula" else "formula", f)
                 if ty in ("select", "multi_select"):
                     val = f[ty].get("equals") or f[ty].get("contains") or f[ty].get("does_not_equal")
                     if val is not None:
