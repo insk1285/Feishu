@@ -8,7 +8,14 @@ import re
 from email.utils import getaddresses
 
 KST = dt.timezone(dt.timedelta(hours=9))  # same default as css_mail/incremental_sync.py
-MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요"}
+MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요",
+               "stale_received": "오래된 수신"}
+# Their last mail is only a reply to do within this window (same as unanswered_auto's
+# action_unanswered_max_age_days). Older ones are usually closing "thank you" mails.
+REPLY_WINDOW_DAYS = 30
+# Colleagues whose customer mail is CC'd to this inbox; their replies count as ours
+# (same set as css_mail/unanswered_auto.py).
+DEFAULT_DELEGATES = ("jiin.yoo@novogene.com", "masiyuan8900@novogene.com")
 
 # Canonical Mail Ledger column contract (css_mail/canonical_mail_reader.py HEAD)
 LEDGER_HEAD = ["canonical_key", "source_table", "source_row", "legacy_uid", "imap_folder", "imap_uid", "uidvalidity",
@@ -107,13 +114,15 @@ class MailIndex:
             for v in b.values():
                 v.sort()
 
-    def status(self, target):
+    def status(self, target, now=None):
         sent, recv = self.sent.get(target, []), self.recv.get(target, [])
         last_sent, last_recv = (sent[-1] if sent else None), (recv[-1] if recv else None)
+        now = now or dt.datetime.now(dt.timezone.utc)
         if not sent:
             status = "never_sent"
         elif last_recv and last_recv > last_sent:
-            status = "reply_needed"
+            recent = now - last_recv <= dt.timedelta(days=REPLY_WINDOW_DAYS)
+            status = "reply_needed" if recent else "stale_received"
         else:
             status = "sent"
         return {"status": status, "sent_count": len(sent), "recv_count": len(recv),

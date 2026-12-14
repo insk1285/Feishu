@@ -57,6 +57,21 @@ class LedgerTests(unittest.TestCase):
         d = self.idx.status("@lab.org")
         self.assertEqual((d["sent_count"], d["recv_count"]), (2, 1))
 
+    def test_old_last_mail_is_stale_not_reply_needed(self):
+        idx = tl.MailIndex(tl.ledger_messages([tl.LEDGER_HEAD,
+            row("<o1>", "OUTBOUND", 200, OWN, "old@lab.org"), row("<o2>", "INBOUND", 31, "old@lab.org", OWN),
+            row("<n1>", "OUTBOUND", 200, OWN, "new@lab.org"), row("<n2>", "INBOUND", 29, "new@lab.org", OWN)]), {OWN})
+        self.assertEqual(idx.status("old@lab.org")["status"], "stale_received")
+        self.assertEqual(idx.status("new@lab.org")["status"], "reply_needed")
+        self.assertEqual(tl.MAIL_STATUS["stale_received"], "오래된 수신")
+        self.assertEqual(tl.MAIL_STATUS, N.MAIL_STATUS)
+
+    def test_default_delegate_reply_counts_as_ours(self):
+        idx = tl.MailIndex(tl.ledger_messages([tl.LEDGER_HEAD,
+            row("<d1>", "INBOUND", 5, "kim@lab.org", OWN),
+            row("<d2>", "INBOUND", 4, tl.DEFAULT_DELEGATES[0], OWN, cc="kim@lab.org")], tl.DEFAULT_DELEGATES), {OWN})
+        self.assertEqual(idx.status("kim@lab.org")["status"], "sent")
+
     def test_never_sent_and_delegate(self):
         self.assertEqual(self.idx.status("park@new.org")["status"], "never_sent")
         self.assertEqual(self.idx.status("choi@client.org")["sent_count"], 1)

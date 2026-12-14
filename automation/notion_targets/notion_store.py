@@ -15,7 +15,8 @@ T_CAND, T_EVID, T_PROJ = "후보 Candidates", "근거 Evidence", "프로젝트 P
 SERVICES = ["Olink", "NGS", "LC-MS", "기타"]
 STATES = ["후보", "Target", "연락함", "회신함", "고객", "제외"]
 ACTIVE_STATES = ["Target", "연락함", "회신함", "고객"]   # 메일 앱이 Target으로 보는 상태
-MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요"}
+MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요",
+               "stale_received": "오래된 수신"}
 SOURCE_TYPES = ["논문", "프로젝트 결과", "학회", "웹", "기타"]
 FOUND_BY = ["Claude", "수동"]
 VERIFY_STATES = ["검증 대기", "검증 완료", "보류", "제외"]   # 소속·이메일 확인 여부
