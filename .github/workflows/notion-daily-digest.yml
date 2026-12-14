@@ -1,0 +1,44 @@
+name: Notion Daily Digest
+
+# Rewrites the private Notion page '오늘 할 일' under the tracker parent page every morning
+# (08:00 KST) from the Notion tables the other syncs keep current. Nothing is sent anywhere
+# else; logs hold section counts only.
+on:
+  schedule:
+    - cron: '0 23 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print section counts only'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notion-daily-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 10
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline tests
+        run: python3 -m unittest automation/notion_targets/test_daily_digest.py
+      - name: Rewrite 오늘 할 일
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python3 automation/notion_targets/daily_digest.py $DRY_RUN
