@@ -55,3 +55,20 @@ The same email merges into one row (services merged, evidence de-duplicated). Ne
 ## Tests
 
 `python -m unittest discover -s automation/notion_targets -p "test_*.py"`. Offline only: a fake Notion API and synthetic mail.
+
+## 보기(View)
+
+`setup()` 이 Notion 보기 API(`/v1/views`, Notion-Version 2026-12-01)로 표 보기를 만든다. 같은 이름의 보기가 있으면 건너뛴다. 보기 API가 실패해도 메일 상태 갱신은 계속되며, 로그에 `NOTION_VIEWS_SKIPPED` 가 남는다.
+
+- 후보: 검토할 후보, Olink/NGS/LC-MS Target, 아직 안 보낸 Target, 답장 필요, 미회신 있음
+- 프로젝트: Olink/NGS/LC-MS 프로젝트
+
+## Feishu 프로젝트 → Notion 프로젝트 (`feishu_projects.py`)
+
+Feishu Project Progress Board 를 읽기 전용으로 읽어, AMEA 하나당 Notion 프로젝트 행 하나로 맞춘다.
+
+- 쓰는 열: 프로젝트명, AMEA, 기관, 고객, 서비스(키워드로 Olink/NGS/LC-MS/기타 분류), 서비스 상세, 진행 단계, 진행률, Feishu 갱신 시각
+- 결과 요약·링크·날짜·근거 연결과 사람이 붙인 서비스 태그는 건드리지 않는다.
+- 결제·금액 필드는 가져오지 않는다. 이름만으로 후보와 연결하지 않는다(PROJECT_DATA_CONTRACT).
+- 보드에서 사라진 행은 지우지 않는다.
+- 로그에는 건수만 남긴다: `FEISHU_PROJECTS_PASS board= create= update= unchanged=`

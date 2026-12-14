@@ -16,10 +16,25 @@ class FakeNotion(N.Notion):
 
     def __init__(self):
         super().__init__("test-token", PARENT)
-        self.dbs, self.pages, self.calls = {}, {}, 0
+        self.dbs, self.pages, self.calls, self.views, self.versions = {}, {}, 0, {}, []
+        self.views_broken = False
 
     def _req(self, method, path, body=None, **params):
         self.calls += 1
+        self.versions.append((path.split("/")[1], params.get("version", N.NOTION_VERSION)))
+        if path.startswith("/views"):
+            if self.views_broken:
+                raise N.StoreError("Notion 오류 400 (/views): unsupported")
+            if method == "POST":
+                assert params["version"] == N.VIEWS_VERSION
+                assert body["data_source_id"] == "ds-" + body["database_id"] and body["type"] == "table"
+                i = str(uuid.uuid4())
+                self.views[i] = body
+                return {"id": i}
+            if path == "/views":
+                return {"results": [{"object": "view", "id": k} for k, v in self.views.items()
+                                    if v["database_id"] == params["database_id"]], "has_more": False}
+            return {"object": "view", "id": path.split("/")[2], "name": self.views[path.split("/")[2]]["name"]}
         if path == f"/blocks/{self.parent}/children":
             return {"results": [{"type": "child_database", "id": k, "child_database": {"title": v["title"]}}
                                 for k, v in self.dbs.items()], "has_more": False}
@@ -36,7 +51,7 @@ class FakeNotion(N.Notion):
                 return {"results": [{"id": k, "properties": {p: v for p, v in pg.items() if p != "_db"}}
                                     for k, pg in self.pages.items() if pg["_db"] == i], "has_more": False}
             if method == "GET":
-                return {"properties": self.dbs[i]["props"]}
+                return {"properties": self.dbs[i]["props"], "data_sources": [{"id": "ds-" + i, "name": "x"}]}
             for k, v in body["properties"].items():
                 if "name" in v:
                     self.dbs[i]["props"][v["name"]] = self.dbs[i]["props"].pop(k)
@@ -85,7 +100,7 @@ class NotionStoreTests(unittest.TestCase):
         cand = next(d for d in n.dbs.values() if d["title"] == N.T_CAND)["props"]
         self.assertIn("근거", cand)
         self.assertIn("미회신 건수", cand)
-        self.assertLess(n.calls - calls, 12)
+        self.assertLess(n.calls - calls, 12 + sum(2 + len(v) for v in N.VIEWS.values()))  # 뷰 목록·이름 확인 포함
 
     def test_setup_adds_missing_columns_to_existing_database(self):
         n = FakeNotion()
@@ -122,6 +137,48 @@ class NotionStoreTests(unittest.TestCase):
         f = n.records(N.T_CAND)[0]["fields"]
         self.assertEqual((f["상태"], f["보낸 횟수"], f["마지막 발송"], f["미회신 최근 제목"], f["수신거부"]),
                          ("Target", 3, 1797222360000, "Re: quote", True))
+
+    def test_views_created_once_with_valid_filters(self):
+        n = FakeNotion()
+        logs = []
+        n.setup(log=logs.append)
+        names = [v["name"] for v in n.views.values()]
+        self.assertEqual(sorted(names), sorted(x[0] for specs in N.VIEWS.values() for x in specs))
+        self.assertEqual(sum("뷰 생성" in m for m in logs), len(names))
+        db_title = {i: d["title"] for i, d in n.dbs.items()}
+
+        def walk(f, props, depth=0):
+            if "and" in f or "or" in f:
+                self.assertLessEqual(depth, 1)  # Notion: 최대 2단계 중첩
+                for x in f.get("and") or f.get("or"):
+                    walk(x, props, depth + 1)
+            else:
+                self.assertIn(f["property"], props)
+                ty = props[f["property"]]["type"]
+                self.assertIn(ty, f)
+                if ty in ("select", "multi_select"):
+                    val = f[ty].get("equals") or f[ty].get("contains")
+                    self.assertIn(val, [o["name"] for o in props[f["property"]][ty]["options"]])
+        for v in n.views.values():
+            props = n.dbs[v["database_id"]]["props"]
+            self.assertIn(v["name"], [x[0] for x in N.VIEWS[db_title[v["database_id"]]]])
+            walk(v["filter"], props)
+            for srt in v.get("sorts", []):
+                self.assertIn(srt["property"], props)
+        n.setup(log=lambda *_: None)
+        self.assertEqual(len(n.views), len(names))  # 다시 실행해도 중복 없음
+
+    def test_views_failure_is_logged_not_raised(self):
+        n = FakeNotion()
+        n.views_broken = True
+        logs = []
+        n.setup(log=logs.append)
+        self.assertTrue(any("뷰 건너뜀" in m for m in logs))
+        self.assertEqual(set(n.tables()), {N.T_CAND, N.T_EVID, N.T_PROJ})
+
+    def test_error_messages_hide_ids(self):
+        self.assertEqual(N._HEX_ID.sub("<id>", "/blocks/436b22ddcef980ea9031ed03a24270cd/children 436b22dd-cef9-80ea-9031-ed03a24270cd"),
+                         "/blocks/<id>/children <id>")
 
     def test_parent_page_id_from_url(self):
         self.assertEqual(N.norm_id("https://www.notion.so/x/Page-0123456789abcdef0123456789ABCDEF?pvs=4"),

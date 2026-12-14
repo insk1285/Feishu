@@ -44,6 +44,10 @@ def main(argv):
     created = []
     notion.setup(log=lambda msg: created.append(msg))  # idempotent; adds missing columns
     print(f"NOTION_SCHEMA_OK changes={sum(1 for m in created if '생성' in m or '추가' in m or '변경' in m)}")
+    print(f"NOTION_VIEWS created={sum('뷰 생성' in m for m in created)} skipped={sum('뷰 건너뜀' in m for m in created)}")
+    for m in created:
+        if "뷰 건너뜀" in m:
+            print("NOTION_VIEWS_SKIPPED " + m.strip())
     if setup_only:
         return 0
 

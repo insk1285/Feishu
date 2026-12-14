@@ -38,7 +38,7 @@ jobs:
           python-version: '3.11'
       - name: Syntax and offline tests (no secrets)
         run: |
-          python3 -m py_compile automation/notion_targets/notion_store.py automation/notion_targets/target_logic.py automation/notion_targets/target_mail_status.py automation/notion_targets/push_candidates.py
+          python3 -m py_compile automation/notion_targets/notion_store.py automation/notion_targets/target_logic.py automation/notion_targets/target_mail_status.py automation/notion_targets/push_candidates.py automation/notion_targets/feishu_projects.py
           python3 -m unittest discover -s automation/notion_targets -p 'test_*.py' -v
 
   update-notion:
@@ -64,6 +64,12 @@ jobs:
         run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
       - name: Update Notion target mail status
         run: python3 automation/notion_targets/target_mail_status.py
+      - name: Mirror Feishu project board into Notion projects
+        if: ${{ !cancelled() }}
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: python3 automation/notion_targets/feishu_projects.py
       - name: Job summary
         if: always()
         env:
@@ -74,5 +80,6 @@ jobs:
             echo "- Result: $RESULT"
             echo "- Source: Novogene_All_Emails / Canonical Mail Ledger + Unanswered Emails Auto (read only)"
             echo "- Target: Notion 후보 Candidates (mail columns, 상태 Target→연락함→회신함 only)"
+            echo "- Projects: Feishu Project Progress Board (read only) → Notion 프로젝트 Projects, one row per AMEA, no finance fields"
             echo "- Logs hold aggregate counts only. No email is sent."
           } >> "$GITHUB_STEP_SUMMARY"
