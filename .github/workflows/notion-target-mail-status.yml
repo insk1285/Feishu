@@ -1,8 +1,9 @@
 name: Notion Target Mail Status
 
 # Notion '후보 Candidates' ← QQ mail ledger (Canonical Mail Ledger + Unanswered Emails Auto).
-# Runs after each successful CSS QQ mail sync on main. Reads Sheets only; writes only the
-# mail columns / 상태 step-up of changed Notion rows. Skips (green) until NOTION_* secrets exist.
+# Runs every 30 minutes via automation/ops/scheduler.py (a workflow_run after the
+# scheduler-dispatched QQ probe never fires, because GITHUB_TOKEN events start no runs).
+# Reads Sheets only; writes only the mail columns / 상태 step-up of changed Notion rows. Skips (green) until NOTION_* secrets exist.
 on:
   pull_request:
     paths:
