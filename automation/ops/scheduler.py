@@ -108,6 +108,11 @@ SCHEDULE = {
     "sif-evidence-tracker.yml": ["25 1,9 * * *"],
     "sif-po-issue-diagnosis.yml": ["45 2,11 * * *"],
     "ckd-drive-intake.yml": ["7,37 * * * *"],
+    # Notion trackers. Their workflow_run chains never fire after a scheduler-dispatched
+    # run (GITHUB_TOKEN events start no new runs), so they are ticked here.
+    "notion-target-mail-status.yml": ["20,50 * * * *"],
+    "notion-ongoing-projects.yml": ["28,58 * * * *"],
+    "notion-daily-digest.yml": ["0 23 * * *"],
 }
 
 # Workflows that branch on the event or need inputs to act like a cron tick.
@@ -145,6 +150,8 @@ DISPATCH = {
     "sfdc-contact-lookup-readiness.yml": {},
     "css-central-workflow-health.yml": {},
     "css-recurring-sources-watchdog.yml": {"apply_stale_writer": "true"},
+    "notion-ongoing-projects.yml": {"mode": "apply"},
+    "notion-daily-digest.yml": {"dry_run": "false"},
 }
 BOT = "github-actions[bot]"
 

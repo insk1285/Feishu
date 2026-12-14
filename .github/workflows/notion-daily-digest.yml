@@ -1,17 +1,21 @@
 name: Notion Daily Digest
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
 
 # Rewrites the private Notion page '오늘 할 일' under the tracker parent page every morning
-# (08:00 KST) from the Notion tables the other syncs keep current. Nothing is sent anywhere
+# (08:00 KST, dispatched by automation/ops/scheduler.py) from the Notion tables the other syncs keep current. Nothing is sent anywhere
 # else; logs hold section counts only.
 on:
-  schedule:
-    - cron: '0 23 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'Print section counts only'
         type: boolean
         default: false
+      scheduler_tick:
+        description: 'Set by the repository scheduler (automation/ops/scheduler.py)'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read

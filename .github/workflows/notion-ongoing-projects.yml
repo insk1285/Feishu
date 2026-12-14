@@ -1,4 +1,5 @@
 name: Notion On-going Projects
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
 
 on:
   workflow_dispatch:
@@ -9,6 +10,11 @@ on:
         required: true
         default: plan
         options: [plan, apply, po-samples, mail-samples]
+      scheduler_tick:
+        description: 'Set by the repository scheduler (automation/ops/scheduler.py)'
+        type: string
+        required: false
+        default: ''
   workflow_run:
     workflows:
       - Feishu Sources Payment Online Monthly Unified
