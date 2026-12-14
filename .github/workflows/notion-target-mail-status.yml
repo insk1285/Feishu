@@ -1,0 +1,78 @@
+name: Notion Target Mail Status
+
+# Notion '후보 Candidates' ← QQ mail ledger (Canonical Mail Ledger + Unanswered Emails Auto).
+# Runs after each successful CSS QQ mail sync on main. Reads Sheets only; writes only the
+# mail columns / 상태 step-up of changed Notion rows. Skips (green) until NOTION_* secrets exist.
+on:
+  pull_request:
+    paths:
+      - 'automation/notion_targets/**'
+      - '.github/workflows/notion-target-mail-status.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'automation/notion_targets/**'
+      - '.github/workflows/notion-target-mail-status.yml'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['CSS QQ Mail Read-only Probe']
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notion-target-mail-status
+  cancel-in-progress: false
+
+jobs:
+  offline-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax and offline tests (no secrets)
+        run: |
+          python3 -m py_compile automation/notion_targets/notion_store.py automation/notion_targets/target_logic.py automation/notion_targets/target_mail_status.py automation/notion_targets/push_candidates.py
+          python3 -m unittest discover -s automation/notion_targets -p 'test_*.py' -v
+
+  update-notion:
+    needs: offline-test
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')) }}
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 20
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      CSS_QQ_MAIL_ADDRESS: ${{ secrets.CSS_QQ_MAIL_ADDRESS }}
+      CSS_SHEET_ID: 1753nq7_zX-6ae7srmJryHrFECEG5L9Mjf7JvjrbFxVY
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Sheets reader
+        run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - name: Update Notion target mail status
+        run: python3 automation/notion_targets/target_mail_status.py
+      - name: Job summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "## Notion Target Mail Status"
+            echo "- Result: $RESULT"
+            echo "- Source: Novogene_All_Emails / Canonical Mail Ledger + Unanswered Emails Auto (read only)"
+            echo "- Target: Notion 후보 Candidates (mail columns, 상태 Target→연락함→회신함 only)"
+            echo "- Logs hold aggregate counts only. No email is sent."
+          } >> "$GITHUB_STEP_SUMMARY"

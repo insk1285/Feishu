@@ -1,0 +1,134 @@
+"""Offline tests for notion_store against an in-memory fake of the Notion API (no network)."""
+import re
+import sys
+import unittest
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import notion_store as N  # noqa: E402
+
+PARENT = "https://www.notion.so/Customer-discovery-" + "a" * 32
+
+
+class FakeNotion(N.Notion):
+    """Implements the handful of endpoints notion_store uses, storing Notion-shaped values."""
+
+    def __init__(self):
+        super().__init__("test-token", PARENT)
+        self.dbs, self.pages, self.calls = {}, {}, 0
+
+    def _req(self, method, path, body=None, **params):
+        self.calls += 1
+        if path == f"/blocks/{self.parent}/children":
+            return {"results": [{"type": "child_database", "id": k, "child_database": {"title": v["title"]}}
+                                for k, v in self.dbs.items()], "has_more": False}
+        if path == "/databases" and method == "POST":
+            assert body["parent"]["page_id"] == self.parent
+            i = str(uuid.uuid4())
+            self.dbs[i] = {"title": body["title"][0]["text"]["content"], "props": {}}
+            self._add(i, body["properties"])
+            return {"id": i}
+        m = re.fullmatch(r"/databases/([\w-]+)(/query)?", path)
+        if m:
+            i, query = m.groups()
+            if query:
+                return {"results": [{"id": k, "properties": {p: v for p, v in pg.items() if p != "_db"}}
+                                    for k, pg in self.pages.items() if pg["_db"] == i], "has_more": False}
+            if method == "GET":
+                return {"properties": self.dbs[i]["props"]}
+            for k, v in body["properties"].items():
+                if "name" in v:
+                    self.dbs[i]["props"][v["name"]] = self.dbs[i]["props"].pop(k)
+            self._add(i, {k: v for k, v in body["properties"].items() if "name" not in v})
+            return {}
+        if path == "/pages" and method == "POST":
+            db, i = body["parent"]["database_id"], str(uuid.uuid4())
+            self.pages[i] = {"_db": db}
+            self._write(i, body["properties"])
+            return {"id": i}
+        m = re.fullmatch(r"/pages/([\w-]+)", path)
+        if m and method == "PATCH":
+            self._write(m.group(1), body["properties"])
+            return {}
+        raise AssertionError((method, path))
+
+    def _add(self, i, props):
+        for k, v in props.items():
+            ty = next(iter(v))
+            self.dbs[i]["props"][k] = {"type": ty, ty: v[ty]}
+            if ty == "relation":  # Notion auto-creates the reverse property with a generated name
+                tgt = v[ty]["database_id"]
+                self.dbs[tgt]["props"][f"Related to {self.dbs[i]['title']} ({k})"] = {
+                    "type": "relation", "relation": {"database_id": i}}
+
+    def _write(self, page, props):
+        db = self.pages[page]["_db"]
+        for k, v in props.items():
+            assert k in self.dbs[db]["props"], k
+            ty = self.dbs[db]["props"][k]["type"]
+            val = v[ty]
+            if ty in ("title", "rich_text"):
+                val = [{"plain_text": x["text"]["content"]} for x in val]
+            self.pages[page][k] = {"type": ty, ty: val}
+
+
+class NotionStoreTests(unittest.TestCase):
+    def test_setup_is_idempotent_and_names_reverse_relations(self):
+        n = FakeNotion()
+        n.setup(log=lambda *_: None)
+        calls = n.calls
+        logs = []
+        n.setup(log=logs.append)
+        self.assertEqual(set(n.tables()), {N.T_CAND, N.T_EVID, N.T_PROJ})
+        self.assertTrue(all("있음" in m for m in logs), logs)
+        cand = next(d for d in n.dbs.values() if d["title"] == N.T_CAND)["props"]
+        self.assertIn("근거", cand)
+        self.assertIn("미회신 건수", cand)
+        self.assertLess(n.calls - calls, 12)
+
+    def test_setup_adds_missing_columns_to_existing_database(self):
+        n = FakeNotion()
+        n.setup(log=lambda *_: None)
+        cand = next(d for d in n.dbs.values() if d["title"] == N.T_CAND)["props"]
+        cand.pop("미회신 최근 제목")
+        n.setup(log=lambda *_: None)
+        self.assertIn("미회신 최근 제목", cand)
+
+    def test_upsert_merges_by_email_and_dedupes_evidence(self):
+        n = FakeNotion()
+        n.setup(log=lambda *_: None)
+        s1 = n.upsert({"project": {"name": "P1", "services": ["Olink"]}, "candidates": [
+            {"email": "A@x.org", "name": "A", "services": ["Olink"],
+             "evidence": [{"summary": "paper", "link": "https://pubmed.ncbi.nlm.nih.gov/1/", "date": "2026-10-01"}]},
+            {"email": "not-an-email"}, {"email": "@lab.org", "services": ["NGS"]}]}, log=lambda *_: None)
+        self.assertEqual((s1["new"], s1["skipped"], s1["evidence"]), (2, 1, 1))
+        s2 = n.upsert({"candidates": [{"email": "a@x.org", "org": "X", "services": ["NGS"], "evidence": [
+            {"summary": "paper", "link": "https://pubmed.ncbi.nlm.nih.gov/1/"}, {"summary": "run", "project": "P2"}]}]},
+            log=lambda *_: None)
+        self.assertEqual((s2["new"], s2["merged"], s2["evidence"]), (0, 1, 1))
+        a = next(c for c in n.candidates() if c["email"] == "a@x.org")
+        self.assertEqual((a["services"], a["org"], a["state"]), (["Olink", "NGS"], "X", "후보"))
+        self.assertEqual(len(n.records(N.T_EVID)), 2)
+        self.assertEqual({r["fields"]["프로젝트명"] for r in n.records(N.T_PROJ)}, {"P1", "P2"})
+
+    def test_update_round_trips_values(self):
+        n = FakeNotion()
+        n.setup(log=lambda *_: None)
+        n.upsert({"candidates": [{"email": "b@y.org"}]}, log=lambda *_: None)
+        rid = n.candidates()[0]["id"]
+        n.update(N.T_CAND, [(rid, {"상태": "Target", "보낸 횟수": 3, "마지막 발송": 1797222360000,
+                                   "미회신 최근 제목": "Re: quote", "수신거부": True})])
+        f = n.records(N.T_CAND)[0]["fields"]
+        self.assertEqual((f["상태"], f["보낸 횟수"], f["마지막 발송"], f["미회신 최근 제목"], f["수신거부"]),
+                         ("Target", 3, 1797222360000, "Re: quote", True))
+
+    def test_parent_page_id_from_url(self):
+        self.assertEqual(N.norm_id("https://www.notion.so/x/Page-0123456789abcdef0123456789ABCDEF?pvs=4"),
+                         "0123456789abcdef0123456789abcdef")
+        with self.assertRaises(N.StoreError):
+            N.norm_id("no id here")
+
+
+if __name__ == "__main__":
+    unittest.main()
