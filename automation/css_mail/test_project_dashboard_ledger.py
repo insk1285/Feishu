@@ -148,6 +148,34 @@ class Plan(unittest.TestCase):
         self.assertEqual([r["project_id"] for r in new], ["AMEA2026090077"])
         self.assertEqual(stats["skipped_outside_window"], 2)
 
+    def test_only_my_projects_are_added_and_others_removed(self):
+        quotes = [{"Approved AMEA ID": "AMEA2026110001", "Opportunity ID": "006AAAAAAAAAAAAXYZ"},
+                  {"Approved AMEA ID": "AMEA2026110002", "Opportunity ID": "006BBBBBBBBBBBB"}]
+        opps = [{"Opportunity ID": "006AAAAAAAAAAAA", "Opportunity Owner": "Kim Taehoon"},
+                {"Opportunity ID": "006BBBBBBBBBBBB", "Opportunity Owner": "Someone Else"}]
+        mine = pl.my_projects(quotes, opps, [{"memo": "approved AMEA2026110003"}])
+        self.assertEqual(mine, {"AMEA2026110001", "AMEA2026110003"})
+        self.assertIsNone(pl.my_projects([], opps, []))
+        other = SUBJ.replace("AMEA2026110001", "AMEA2026110002")
+        notices, mentions = self.notices((SUBJ, "2026-11-03T10:00:00+09:00", "css@novogene-amea.com"),
+                                         (other, "2026-11-03T10:00:00+09:00", "css@novogene-amea.com"))
+        dash = [dash_row("AMEA2026100001", stage="Completed")]
+        _, new, tl, stats = pl.plan(dash, [], notices, mentions, NOW, mine=mine)
+        self.assertEqual([r["project_id"] for r in new], ["AMEA2026110001"])
+        self.assertEqual(stats["skipped_not_mine"], 1)
+        # rows this job created earlier for a colleague's project are removed; server rows never
+        _, new_all, tl_all, _ = pl.plan(dash, [], notices, mentions, NOW)
+        dash2 = dash + [{k: str(v) for k, v in r.items()} for r in new_all]
+        tl2 = [tl_row("AMEA2026100001", "2026-10-20T10:00:00+09:00", "Completed")] + \
+              [{k: str(v) for k, v in r.items()} for r in tl_all]
+        drop_dash, drop_tl = pl.removals(dash2, tl2, mine)
+        self.assertEqual([dash2[i]["project_id"] for i in drop_dash], ["AMEA2026110002"])
+        self.assertEqual({tl2[i]["project_id"] for i in drop_tl}, {"AMEA2026110002"})
+        self.assertEqual(pl.removals(dash2, tl2, None), ([], []))
+        updates, new3, _, _ = pl.plan(dash2, tl2, notices, mentions, NOW, mine=mine)
+        self.assertNotIn(2, updates)
+        self.assertEqual(new3, [])
+
     def test_server_active_guard(self):
         recent = (NOW - dt.timedelta(hours=5)).isoformat()
         self.assertTrue(pl.server_active([dash_row("AMEA2026100001", updated=recent)], [], NOW))
