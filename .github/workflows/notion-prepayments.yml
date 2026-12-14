@@ -1,0 +1,69 @@
+name: Notion Prepayments
+# Notion '2. Prepayments' <- Feishu Prepayments (latest dated sheet, Google Sheets mirror).
+# My rows only (PREPAYMENT_SALES), classified and checked for full use. Counts-only logs.
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan reads only; apply writes the Notion table'
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+      scheduler_tick:
+        description: 'Set by the repository scheduler (automation/ops/scheduler.py)'
+        type: string
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - automation/notion_targets/prepayments.py
+      - automation/notion_targets/test_prepayments.py
+      - .github/workflows/notion-prepayments.yml
+  push:
+    branches: [feat/notion-prepayments]  # preview: plan only
+    paths:
+      - automation/notion_targets/prepayments.py
+      - .github/workflows/notion-prepayments.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m unittest discover -s automation/notion_targets -p 'test_prepayments.py' -v
+
+  sync:
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    concurrency:
+      group: notion-prepayments
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 15
+    env:
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.CKD_DRIVE_SA_JSON }}
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
+      MODE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode || 'plan' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install 'google-auth>=2.20,<3' 'requests>=2.31,<3'
+      - run: python3 automation/notion_targets/prepayments.py --mode "$MODE"

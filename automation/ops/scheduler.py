@@ -115,6 +115,8 @@ SCHEDULE = {
     "notion-daily-digest.yml": ["0 23 * * *"],
     # 20 minutes before feishu-sources-unified (:25), which builds the board from these tabs
     "css-project-dashboard-ledger.yml": ["5 0,3,6,9,12,15,18,21 * * *"],
+    # after feishu-sources-unified (:25) refreshed the Prepayments mirror
+    "notion-prepayments.yml": ["45 0,3,6,9,12,15,18,21 * * *"],
 }
 
 # Workflows that branch on the event or need inputs to act like a cron tick.
@@ -155,6 +157,7 @@ DISPATCH = {
     "notion-ongoing-projects.yml": {"mode": "apply"},
     "notion-daily-digest.yml": {"dry_run": "false"},
     "css-project-dashboard-ledger.yml": {"mode": "apply"},
+    "notion-prepayments.yml": {"mode": "apply"},
 }
 BOT = "github-actions[bot]"
 
