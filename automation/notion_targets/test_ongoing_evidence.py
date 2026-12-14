@@ -39,7 +39,7 @@ class EvidenceTests(unittest.TestCase):
         owner = [notice("Notice: Contract Ready", stamp="2026-12-11T23:00:00Z"),
                  notice("Contract Created", stamp="2026-12-08T01:00:00Z"), notice("Contract Ready"),
                  notice("Sample Pickup Date: 2026-12-16"), notice("PO received", stamp="2026-12-12T15:00:00Z")]
-        shared = [notice("Purchase Order has been sent", True)]
+        shared = [notice("Purchase Order has been uploaded", True)]
         self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY],
                          {"시작": "2026-12-11", "PO received": "2026-12-13",
                           "Sample Pickup": "2026-12-16", "PO sent": True})
@@ -51,34 +51,35 @@ class EvidenceTests(unittest.TestCase):
                     notice("Contract Ready", **{"From": "other@example.test"}),
                     notice("Contract Ready", **{"Subject": "Contract Ready " + KEY[:-2]}),
                     notice("Contract Ready", stamp="2026-12-05")]:
-            self.assertEqual(ev.mail_facts([bad], [notice("PO sent", True)], PROJECTS, NOW), {})
+            self.assertEqual(ev.mail_facts([bad], [notice("PO uploaded", True)], PROJECTS, NOW), {})
 
     def test_sent_requires_original_positive_jiin_notice_after_contract(self):
-        owner = [notice("Contract Ready"), notice("PO sent"), notice("Sample received")]
+        owner = [notice("Contract Ready"), notice("PO uploaded"), notice("Sample received")]
         shared = [notice(s, True) for s in (
-            "FW: PO sent", "PO not sent", "PO sent?", "PO sent request", "PO sent failed",
-            "PO approved", "PO uploaded", "Please send PO", "Final Report Ready", "Statement Issued",
-            "PO sent AMEA1234567")]
-        shared.extend([notice("PO sent", True, "2026-12-01T10:00:00Z"),
-                       notice("PO sent", True, **{"Source Account": "other@example.test"}),
-                       notice("PO sent", True, **{"Source Filter": "ANY"}),
-                       notice("PO sent", True, **{"From": "wrong@example.test"})])
+            "FW: PO uploaded", "PO not uploaded", "PO uploaded?", "PO upload request", "PO upload failed",
+            "PO approved", "PO sent", "Please send PO", "Final Report Ready", "Statement Issued",
+            "PO uploaded AMEA1234567")]
+        shared.extend([notice("PO uploaded", True, "2026-12-01T10:00:00Z"),
+                       notice("PO uploaded", True, **{"Source Account": "other@example.test"}),
+                       notice("PO uploaded", True, **{"Source Filter": "ANY"}),
+                       notice("PO uploaded", True, **{"From": "wrong@example.test"})])
         self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY], {"시작": "2026-12-11"})
         shared.append(notice("Purchase order received", True))
         self.assertEqual(ev.mail_facts(owner, shared, PROJECTS, NOW)[KEY],
                          {"시작": "2026-12-11", "PO received": "2026-12-11"})
 
-    def test_jiin_dispatch_in_original_body(self):
+    def test_jiin_system_upload_in_original_body(self):
         owner = [notice("Contract Ready")]
         for body, sent in [
-            ("We have sent the PO to the customer.", True),
-            ("The purchase order has been sent.", True),
-            ("Please confirm whether the PO has been sent.", False),
-            ("If we have sent the PO, disregard this.", False),
+            ("We have sent the PO to the customer.", False),
+            ("We have uploaded the PO.", True),
+            ("The purchase order has been uploaded.", True),
+            ("Please confirm whether the PO has been uploaded.", False),
+            ("If we have uploaded the PO, disregard this.", False),
             ("PO received and confirmed.", False),
-            ("Original message: We have sent the PO.", False),
-            ("We sent the PO for AMEA0000001.", False),
-            ("The PO was not sent.", False),
+            ("Original message: We have uploaded the PO.", False),
+            ("We have uploaded the PO for AMEA0000001.", False),
+            ("The PO was not uploaded.", False),
             ("Please send the PO.", False),
         ]:
             shared = [notice("PO notification", True, **{"Body Excerpt": body})]
@@ -110,7 +111,7 @@ class EvidenceTests(unittest.TestCase):
 
     @patch.dict(ev.os.environ, {"FEISHU_KR_FORECAST_URL": ""})
     def test_source_to_date_only_readback_and_repeat(self):
-        tables = {ev.OWNER_MAIL: [notice("Contract Ready")], ev.crm.TABLE: [notice("PO sent", True)],
+        tables = {ev.OWNER_MAIL: [notice("Contract Ready")], ev.crm.TABLE: [notice("PO uploaded", True)],
                   ev.review.TABLE: [quote()]}
 
         def pages(path, token, query=None):

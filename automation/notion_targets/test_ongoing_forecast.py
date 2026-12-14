@@ -32,15 +32,21 @@ class ForecastTests(unittest.TestCase):
 
     @patch("ongoing_forecast.request")
     def test_view_and_pagination_required(self, request):
+        sheet = {"blockInfo": {"blockType": "BITABLE_BLOCK", "blockToken": "TestBase_tblTest"}}
+        meta = {"sheets": [{"sheetId": "other"}, sheet]}
         first = {"items": [{"fields": ROW}], "has_more": True, "page_token": "next"}
         last = {"items": [], "has_more": False}
-        request.side_effect = [first, last]
+        request.side_effect = [meta, first, last]
         self.assertEqual(forecast.read_forecast("test", URL, [], {KEY}), {KEY})
-        for call in request.call_args_list:
+        self.assertIn("TestBook/metainfo", request.call_args_list[0].args[0])
+        for call in request.call_args_list[1:]:
             path, = call.args
             self.assertNotIn("body", call.kwargs)
+            self.assertIn("apps/TestBase/tables/tblTest/records", path)
             self.assertEqual(parse_qs(urlsplit(path).query)["view_id"], ["vewTest"])
-        request.side_effect = [first, RuntimeError("HTTP_STATUS_400_FEISHU_CODE_91403"), {"sheets": []}]
+        request.side_effect = [meta, first, RuntimeError("HTTP_STATUS_400_FEISHU_CODE_91403")]
+        self.assertFalse(forecast.read_forecast("test", URL, [], {KEY}))
+        request.side_effect = [{"sheets": [sheet, sheet]}]
         self.assertFalse(forecast.read_forecast("test", URL, [], {KEY}))
         self.assertEqual(forecast.error_code(RuntimeError("secret")), "RuntimeError")
 

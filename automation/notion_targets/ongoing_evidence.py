@@ -22,11 +22,12 @@ from sales_home_links import API, pages
 
 READY = re.compile(r"\bcontract\s+(?:is\s+)?ready\b", re.I)
 ORDER = po_body.PO_TOKEN.pattern
-SENT = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?(?:sent|emailed|dispatched)\b", re.I)
+UPLOADED = re.compile(
+    rf"{ORDER}\s+(?:file\s+)?(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?uploaded\b"
+    rf"|\b(?:has|have)\s+(?:successfully\s+)?uploaded\s+(?:(?:a|the|your)\s+)?{ORDER}"
+    rf"|{ORDER}\s+upload\s+(?:completed|successful|succeeded)\b", re.I)
+UPLOAD_NOTICE = re.compile(rf"{ORDER}\s+upload\s+(?:notification|notice)\b", re.I)
 RECEIVED = re.compile(ORDER + r"\s+(?:(?:has\s+been|was|is)\s+)?(?:successfully\s+)?received\b", re.I)
-SENT_STATEMENT = re.compile(
-    rf"\b(?:we|I)\s+(?:have\s+)?(?:successfully\s+)?(?:sent|emailed|dispatched)\s+(?:the\s+)?{ORDER}"
-    rf"|{ORDER}\s+(?:has\s+been|was)\s+(?:successfully\s+)?(?:sent|emailed|dispatched)\b", re.I)
 UNCERTAIN = re.compile(
     r"[?？]|\b(?:not|no|never|yet|if|when|please|kindly|request\w*|remind\w*|pending|"
     r"awaiting|missing|needed|required|cancell?ed|failed|failure|rejected|void|draft|"
@@ -93,18 +94,61 @@ def quote_prices(rows, projects, now):
     return prices
 
 
-def dispatch_statement(body, key):
-    """Require an affirmative original sentence, not a delivery keyword or a quoted thread."""
-    if (len(body) >= po_body.CUT or re.search(r"(?i)(?:original message|wrote:|\bfrom:|\bsubject:|>)", body)
-            or {item.upper() for item in po.AMEA.findall(body)} - {key}):
-        return False
-    return any(SENT_STATEMENT.search(sentence) and not UNCERTAIN.search(sentence)
-               for sentence in re.split(r"(?<=[.!?。？])\s+", body))
+def po_notice(subject, body, key):
+    """Classify system events. Upload notices are independent of customer receipt."""
+    if not po_body.PO_TOKEN.search(subject) and not po_body.PO_TOKEN.search(body):
+        return None
+    if {item.upper() for item in po.AMEA.findall(body)} - {key}:
+        return "ambiguous"
+    if re.search(r"(?i)(?:original message|wrote:|\bfrom:|\bsubject:|>)", body):
+        return "quoted"
+    if po_body.NEGATED.search(subject) or po_body.NEGATED.search(body):
+        return "missing"
+    if not UNCERTAIN.search(subject):
+        if UPLOADED.search(subject) or UPLOAD_NOTICE.search(subject):
+            return "uploaded"
+        for sentence in re.split(r"(?<=[.!?。？])\s+", body):
+            if UPLOADED.search(sentence) and not UNCERTAIN.search(sentence) and len(body) < po_body.CUT:
+                return "uploaded"
+    combined = subject + " " + body
+    if re.search(r"\b(?:reject\w*|declined|failed)\b", combined, re.I):
+        return "rejected"
+    if re.search(r"\b(?:remind\w*|overdue|missing|pending|outstanding|follow.up)\b", subject, re.I):
+        return "reminder"
+    if re.search(r"\b(?:verify|verification|review|audit|approve|approval|check|confirm)\b", subject, re.I):
+        return "review"
+    if re.search(r"\bupload\w*\b", combined, re.I):
+        return "upload_mention"
+    if po_body.REQUEST.search(combined):
+        return "request"
+    return "other"
+
+
+def report_po(events, starts):
+    """Aggregate original system notice types, including repeats and latest by project."""
+    messages = Counter()
+    projects = defaultdict(set)
+    latest = Counter()
+    for key, notices in events.items():
+        if key not in starts:
+            continue
+        eligible = [(at, kind) for at, kind in notices if at >= starts[key]]
+        if not eligible:
+            continue
+        for _, kind in eligible:
+            messages[kind] += 1
+            projects[kind].add(key)
+        last = max(at for at, _ in eligible)
+        kinds = {kind for at, kind in eligible if at == last}
+        latest[next(iter(kinds)) if len(kinds) == 1 else "conflict"] += 1
+    print(f"ONGOING_PO_TOTAL messages={sum(messages.values())} projects={sum(latest.values())}")
+    for kind in sorted(messages.keys() | latest.keys()):
+        print(f"ONGOING_PO_TYPE kind={kind} messages={messages[kind]} projects={len(projects[kind])} latest={latest[kind]}")
 
 
 def mail_facts(owner, jiin, projects, now):
     """Original owner Contract Ready establishes scope. Jiin provides PO evidence only."""
-    starts, receipts, sent, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
+    starts, receipts, notices, pickups = {}, defaultdict(list), defaultdict(list), defaultdict(set)
     counts = Counter()
     for rows, shared in ((owner, False), (jiin, True)):
         for row in rows:
@@ -125,9 +169,15 @@ def mail_facts(owner, jiin, projects, now):
             elif _cell(row, "Source Account") == crm.ACCOUNT or not po.exact_sender(row, po.CSS):
                 continue
             body = _cell(row, "Body Excerpt") if shared else ""
-            if shared and (po_body.PO_TOKEN.search(subject) or po_body.PO_TOKEN.search(body)):
-                counts[po_body.body_signal(body)] += 1
-                counts[po.document_evidence(subject, "", "PO")] += 1
+            if shared:
+                kind = po_notice(subject, body, key)
+                if kind:
+                    notices[key].append((when, kind))
+                    counts[po_body.body_signal(body)] += 1
+                    for label in ("upload", "approval", "remind", "check", "confirm", "review", "alert",
+                                  "audit", "notification", "submit", "request", "missing", "attach", "new"):
+                        if re.search(r"\b" + label + r"\w*", subject, re.I):
+                            counts["TITLE_" + label.upper()] += 1
             if po_body.PO_TOKEN.search(subject):
                 counts["jiin_po" if shared else "owner_po"] += 1
             if UNCERTAIN.search(subject):
@@ -136,8 +186,6 @@ def mail_facts(owner, jiin, projects, now):
                 starts[key] = min(starts.get(key, when), when)
             if RECEIVED.search(subject):
                 receipts[key].append(when)
-            if shared and (SENT.search(subject) or dispatch_statement(body, key)):
-                sent[key].append(when)
             if not shared:
                 for value in PICKUP.findall(subject):
                     try:
@@ -152,11 +200,12 @@ def mail_facts(owner, jiin, projects, now):
         received = [at for at in receipts[key] if at >= start]
         if received:
             fields["PO received"] = min(received).astimezone(KST).date().isoformat()
-        if any(at >= start for at in sent[key]):
+        if any(at >= start and kind == "uploaded" for at, kind in notices[key]):
             fields["PO sent"] = True
         if len(pickups[key]) == 1 and min(pickups[key]) >= day:
             fields["Sample Pickup"] = min(pickups[key]).isoformat()
         result[key] = fields
+    report_po(notices, starts)
     print("ONGOING_MAIL", f"contracts={len(starts)}", f"jiin_matched={counts['jiin_matched']}",
           f"jiin_po={counts['jiin_po']}", f"owner_po={counts['owner_po']}")
     print("ONGOING_JIIN_PO", *[f"{k}={v}" for k, v in sorted(counts.items()) if k.isupper()])

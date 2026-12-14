@@ -20,7 +20,19 @@ def view_rows(token, url):
     if not match:
         raise ValueError("Invalid forecast link")
     book, table, view = match.groups()
-    path = f"/open-apis/bitable/v1/apps/{book}/tables/{table}/records"
+    # A Sheets URL identifies the containing workbook. Each embedded Base has
+    # its own app token. Resolve only the table in the configured view link.
+    meta = request(f"/open-apis/sheets/v2/spreadsheets/{book}/metainfo", token=token)
+    apps = []
+    for sheet in meta["sheets"]:
+        block = sheet.get("blockInfo") or {}
+        app, _, table_id = block.get("blockToken", "").rpartition("_")
+        if (block.get("blockType") == "BITABLE_BLOCK" and table_id == table
+                and re.fullmatch(r"[A-Za-z0-9]+", app)):
+            apps.append(app)
+    if len(apps) != 1:
+        raise ValueError("Missing or ambiguous embedded forecast table")
+    path = f"/open-apis/bitable/v1/apps/{apps[0]}/tables/{table}/records"
     query = {"view_id": view, "page_size": 500,
              "field_names": json.dumps(["Sales", "Contract No.", "Project Name"])}
     seen = set()
@@ -81,13 +93,4 @@ def read_forecast(token, url, sif_rows, projects):
         return forecast_keys(view_rows(token, url), sif_rows, projects)
     except (KeyError, ValueError, RuntimeError, OSError) as exc:
         print(f"ONGOING_FORECAST_UNAVAILABLE error={error_code(exc)}")
-        match = VIEW_LINK.fullmatch(url.strip())
-        if match:
-            book, table, _ = match.groups()
-            try:
-                meta = request(f"/open-apis/sheets/v3/spreadsheets/{book}/sheets/query", token=token)
-                present = any(s.get("sheet_id") == table for s in meta.get("sheets", []))
-                print(f"ONGOING_FORECAST_SHEETS readable=1 table_present={int(present)}")
-            except (RuntimeError, OSError) as failure:
-                print(f"ONGOING_FORECAST_SHEETS readable=0 error={error_code(failure)}")
     return set()
