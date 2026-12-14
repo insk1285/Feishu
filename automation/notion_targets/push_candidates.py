@@ -13,7 +13,7 @@ by (candidate, link). New people start as 상태=후보.
 
 JSON:
 {"project": {"name": "Olink 고객 발굴 2026-12", "services": ["Olink"], "summary": "...", "link": "https://..."},
- "candidates": [{"email": "kim@univ.ac.kr", "name": "Kim", "org": "OO University", "country": "KR",
+ "candidates": [{"email": "kim@univ.ac.kr", "name": "Kim", "org": "OO University", "country": "KR", "region": "경남", "verify": "검증 대기",
    "services": ["Olink"], "memo": "...",
    "evidence": [{"summary": "Olink Explore plasma cohort paper, corresponding author", "source_type": "논문",
                  "link": "https://pubmed.ncbi.nlm.nih.gov/12345678/", "date": "2026-10-01"}]}]}
