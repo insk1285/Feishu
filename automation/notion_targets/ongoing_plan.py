@@ -19,6 +19,26 @@ SERVICES = (
     "Sample return", "Proteomics", "WGS", "WGS(PacBio)", "Iso-seq",
     "Amplicon seq", "Total RNA-seq", "small RNA-seq", "Shotgun",
     "Prepayment", "For payment", "Epigenomics", "RRBS", "WEA", "WES",
+    "scRNA-seq", "Special Shipment",
+)
+# When the board's Service cell does not map, the quote name usually carries the
+# service token (e.g. "Korea-Univ-11-PMP-6Gb-..."). First match wins.
+NAME_SERVICE = (
+    (r"sc\s*RNA|single[\s-]*cell|10x|Flex", "scRNA-seq"),
+    (r"special\s*shipment", "Special Shipment"),
+    (r"\bPMP\b", "PMP"),
+    (r"shotgun", "Shotgun"),
+    (r"deep\s*-?\s*DIA|\bDIA\b|\bTMT\b|proteom", "Proteomics"),
+    (r"metabolom", "Untar Metabolomics"),
+    (r"small\s*-?\s*RNA|smal\s*RNA", "small RNA-seq"),
+    (r"total\s*-?\s*RNA", "Total RNA-seq"),
+    (r"m\s*RNA\s*-?\s*seq", "mRNA-seq"),
+    (r"iso\s*-?\s*seq", "Iso-seq"),
+    (r"amplicon|16S", "Amplicon seq"),
+    (r"pac\s*bio", "WGS(PacBio)"),
+    (r"\bWGS\b|whole\s*genome", "WGS"),
+    (r"\bWES\b|whole\s*exome", "WES"),
+    (r"\bRRBS\b", "RRBS"),
 )
 LANES = {ACTIVE: "진행 중", PAYMENT: "결제 확인", ARCHIVE: "보관"}
 PREFIX = "[Feishu] "
@@ -52,8 +72,9 @@ _STAGE.update({
     "sif requested": "Quot Issued", "sif received": "Quot Issued",
     "statement confirmation": "State Confirm",
 })
-# Lab stages mean the samples are with the lab, but only when the board reports one
-# stage for the project (same guard as Sample QC; mixed sub-projects stay blank).
+# Lab stages mean the samples are with the lab. A bare "Sample QC" still needs the board
+# to report a single stage; named lab steps (library, sequencing, ...) are enough on
+# their own because any sub-project in the lab means samples were sent.
 # Commercial milestones in order. The sync may move a row forward along this list
 # (never back). Values outside it, such as a manual "Hold" or "CSS만료", are left alone.
 PROGRESSION = ("Quot Issued", "PO received", "Sample Sent", "Date release", "State Confirm", "Payment completed")
@@ -65,11 +86,18 @@ def _stage_key(stage):
     return re.sub(r"^[^\w]+", "", " ".join(stage.split())).casefold()
 
 
+def _name_service(name):
+    for pattern, label in NAME_SERVICE:
+        if re.search(pattern, name, re.I):
+            return label
+    return None
+
+
 def _details(row, key, lane):
     name = (_cell(row, "Quote Full Name") or _cell(row, "Project Display Name")
             or _cell(row, "Project") or key)
     fields = {"프로젝트명": name, "고객명": _cell(row, "Customer"),
-              "Service": _SERVICE.get(_normalize(_cell(row, "Service")))}
+              "Service": _SERVICE.get(_normalize(_cell(row, "Service"))) or _name_service(name)}
     org = _cell(row, "Institution")
     if org and not re.search(r"[,\r\n]", org) and len(org) <= 100:
         fields["소속 기관"] = org
@@ -83,7 +111,8 @@ def _details(row, key, lane):
         # The template tracks commercial milestones. Keep lab stages verbatim
         # in the progress line, and never infer release from a ready report.
         status = _STAGE.get(_stage_key(stage))
-        if _stage_key(stage) in LAB_STAGES and _cell(row, "PM Status Check") == "STAGE_REPORTED":
+        if _stage_key(stage) in LAB_STAGES and (
+                _cell(row, "PM Status Check") == "STAGE_REPORTED" or _stage_key(stage) != "sample qc"):
             status = "Sample Sent"
         if status:
             fields["진행 상태"] = status

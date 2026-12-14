@@ -77,7 +77,7 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual((db["title"], len(db["props"])), ("1. On-going Projects", 14))
         props = db["props"]
         self.assertEqual(len(props["진행 상태"]["select"]["options"]), 7)
-        self.assertEqual(len(props["Service"]["select"]["options"]), 20)
+        self.assertEqual(len(props["Service"]["select"]["options"]), 22)
         table, cal = n.api.views.values()
         self.assertEqual((table["name"], cal["name"]), ("표", "캘린더"))
         cols = table["configuration"]["properties"]
@@ -123,13 +123,24 @@ class TrackerTests(unittest.TestCase):
             op.sync(n, [board()], apply=True)
         n.public = False
         db, = n.api.dbs.values()
-        db["props"]["Service"]["select"]["options"].pop()
-        with self.assertRaisesRegex(StoreError, "missing select"):
-            op.sync(n, [board()], apply=True)
         n.api.dbs["other"] = db
         with self.assertRaisesRegex(StoreError, "duplicate database"):
             op.sync(n, [board()], apply=True)
         self.assertEqual(n.writes, [])
+
+    def test_new_select_options_are_added_on_apply_only(self):
+        n = self.n
+        n.prepare(True)
+        db, = n.api.dbs.values()
+        options = db["props"]["Service"]["select"]["options"]
+        removed = options.pop()
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(n.prepare(False))
+        self.assertIn("ONGOING_SCHEMA_PENDING options=1", out.getvalue())
+        self.assertNotIn(removed["name"], [o["name"] for o in options])
+        n.prepare(True)
+        names = [o["name"] for o in db["props"]["Service"]["select"]["options"]]
+        self.assertEqual((len(names), names[-1]), (22, removed["name"]))
 
     def test_delayed_index_only_retries_reads(self):
         self.n.hide_rows = True

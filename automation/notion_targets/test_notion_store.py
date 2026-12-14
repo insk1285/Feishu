@@ -73,7 +73,8 @@ class FakeNotion(N.Notion):
     def _add(self, i, props):
         for k, v in props.items():
             ty = next(iter(v))
-            self.dbs[i]["props"][k] = {"type": ty, ty: v[ty]}
+            old = self.dbs[i]["props"].get(k, {})
+            self.dbs[i]["props"][k] = {"type": ty, ty: v[ty], **({"id": old["id"]} if "id" in old else {})}
             if ty == "relation":  # Notion auto-creates the reverse property with a generated name
                 tgt = v[ty]["database_id"]
                 self.dbs[tgt]["props"][f"Related to {self.dbs[i]['title']} ({k})"] = {

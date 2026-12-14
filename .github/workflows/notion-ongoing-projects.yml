@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Plan reads only. Apply syncs projects. PO samples creates a private review page once.'
+        description: 'Plan reads only. Apply syncs projects. PO samples / mail samples create a private review page.'
         type: choice
         required: true
         default: plan
-        options: [plan, apply, po-samples]
+        options: [plan, apply, po-samples, mail-samples]
   workflow_run:
     workflows:
       - Feishu Sources Payment Online Monthly Unified
