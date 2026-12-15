@@ -146,6 +146,8 @@ REQUIRED = {
                                    "Project Number", "Invoice Amount","Balance"),
     "Feishu Latest eTax": ("CMS Invoice Num", "Quotation Number",
                            "Project Number", "Amount"),
+    "Feishu eTax History": ("Source Sheet Date", "CMS Invoice Num", "Quotation Number",
+                            "Project Number", "Amount", "Sales"),
     "Feishu Source Manifest": ("Source", "Source Date", "Synced At KST",
                                  "Source ID", "Schema"),
 }
@@ -283,6 +285,13 @@ def sheet_sources():
     outputs={}
     for book,tab,limit in conf:
         outputs[tab]=req_sheet(s,book,tab,limit)
+    # Every monthly eTax sheet, so paid invoices (gone from Outstanding) can
+    # still be reconciled. Missing until the first mirror run: latest only.
+    try:
+        outputs["Feishu eTax History"]=req_sheet(s,UNIFIED_SHEET,"Feishu eTax History",6000)
+    except SafeError as exc:
+        if "SHEETS_READ_FAILED" not in str(exc):raise
+        print("ETAX_HISTORY_UNAVAILABLE",flush=True)
     # No guessed tab read before its authenticated ingest audit exists.
     header_audit=[r for r in outputs["SFDC Email Ingest Audit"] if cell(r,"Entity")==HEADER_ENTITY]
     if len(header_audit)>1:

@@ -36,6 +36,17 @@ def sources(es=None,outs=None,rec=None):
             "Feishu Latest Receipts":rec if rec is not None else [receipt()]}
 
 class LatestPaymentTests(unittest.TestCase):
+    def test_paid_invoice_from_an_older_etax_month_reconciles(self):
+        older="209126000777"
+        other=out("209126000555",pid="AMEA2026100752")  # Outstanding lists only someone else's invoice
+        src=sources(es=[etax("209126000666",pid="AMEA2026100752")],outs=[other],rec=[receipt(older)])
+        matches,_,_=build_payment_evidence(src,manifest(),NOW)
+        self.assertNotIn(P,matches)  # latest month only: the paid invoice is invisible
+        src["Feishu eTax History"]=[{"Source Sheet Date":"2026-09-30",**etax(older)}]
+        matches,billing,_=build_payment_evidence(src,manifest(),NOW)
+        self.assertEqual(matches[P]["Payment Invoice No"],older)
+        self.assertNotIn("Outstanding Balance KRW",billing[P])
+
     def test_exact_cms_amount_and_date_with_no_balance_is_source_verified(self):
         matches,billing,info=build_payment_evidence(sources(),manifest(),NOW)
         self.assertIn(P,matches)

@@ -7,13 +7,15 @@ import re
 import urllib.parse
 from collections import Counter
 from zoneinfo import ZoneInfo
-from latest_four_formats import select
+from latest_four_formats import classify, select
 from sheets_tab_discovery import api as feishu, TOKEN
 from base_readonly_probe import request, require
 from payment_table_audit import list_pages
 
 DESTS={'Payment Outstanding':'Feishu Latest Outstanding','Payment Receipt':'Feishu Latest Receipts','Prepayments':'Feishu Latest Prepayments','eTax Invoice':'Feishu Latest eTax','Online-Project':'Feishu Latest Online'}
 LIMIT=10000
+HISTORY='Feishu eTax History'
+HISTORY_DATE='Source Sheet Date'
 
 def text(value):
     if value is None:return ''
@@ -78,6 +80,46 @@ def validate_etax_raw_header(grid):
         raise RuntimeError("ETAX_RAW_HEADER_BLOCKED") from None
 
 
+def read_grid(token,tab):
+    count=int(tab.get('grid_properties',{}).get('row_count') or LIMIT)
+    cols=int(tab.get('grid_properties',{}).get('column_count') or 52)
+    if count>LIMIT or cols>52:raise RuntimeError('SOURCE_EXCEEDS_BOUNDS')
+    span=urllib.parse.quote(tab['sheet_id']+'!A1:AZ'+str(count),safe='!:')
+    data=feishu('/open-apis/sheets/v2/spreadsheets/'+TOKEN+'/values/'+span,token)
+    return (data.get('valueRange') or {}).get('values') or []
+
+
+def etax_history(token,tabs,today,latest_headers):
+    """Every monthly eTax worksheet, projected onto the latest eTax header.
+
+    Paid invoices leave Outstanding, and only the newest eTax month is
+    mirrored, so older paid invoices had no invoice row to reconcile against.
+    A month whose header does not pass the same eTax checks is skipped
+    (counted, never echoed); it cannot block the latest mirror.
+    """
+    from latest_four_mirror_parity import validate_structure
+    months=sorted(((match[1],t) for t in tabs if isinstance(t.get('title'),str)
+                   for match in [classify(t['title'],today)] if match and match[0]=='eTax Invoice'),
+                  key=lambda x:x[0])
+    headers=[HISTORY_DATE]+list(latest_headers)
+    rows=[];skipped=0
+    for day,tab in months:
+        grid=read_grid(token,tab)
+        try:
+            validate_etax_raw_header(grid)
+        except RuntimeError:
+            skipped+=1;continue
+        names,body,schema=shape([[text(v) for v in r] for r in grid])
+        if schema!='HEADER_MATCHED' or validate_structure('eTax Invoice',names)!='MIRROR_STRUCTURAL_MATCH':
+            skipped+=1;continue
+        for r in body:
+            row=dict(zip(names,r))
+            rows.append([day.isoformat()]+[row.get(h,'') for h in latest_headers])
+    print('ETAX_HISTORY months='+str(len(months))+' skipped='+str(skipped)+' rows='+str(len(rows)))
+    if not rows:raise RuntimeError('ETAX_HISTORY_EMPTY')
+    return headers,rows
+
+
 def collect():
     now=dt.datetime.now(ZoneInfo('Asia/Seoul'));stamp=now.isoformat()
     auth=feishu('/open-apis/auth/v3/tenant_access_token/internal',payload={'app_id':require('FEISHU_APP_ID'),'app_secret':require('FEISHU_APP_SECRET')})
@@ -89,12 +131,7 @@ def collect():
     snapshots={}
     for fmt,item in selected.items():
         tab=next(t for t in tabs if t['sheet_id']==item['sheet_id'])
-        count=int(tab.get('grid_properties',{}).get('row_count') or LIMIT)
-        cols=int(tab.get('grid_properties',{}).get('column_count') or 52)
-        if count>LIMIT or cols>52:raise RuntimeError('SOURCE_EXCEEDS_BOUNDS')
-        span=urllib.parse.quote(item['sheet_id']+'!A1:AZ'+str(count),safe='!:')
-        data=feishu('/open-apis/sheets/v2/spreadsheets/'+TOKEN+'/values/'+span,token)
-        grid=(data.get('valueRange') or {}).get('values') or []
+        grid=read_grid(token,tab)
         if fmt == "eTax Invoice":
             # Reject before text() can erase type evidence, and before publish().
             validate_etax_raw_header(grid)
@@ -105,6 +142,8 @@ def collect():
                 raise RuntimeError("ETAX_PROJECTED_HEADER_BLOCKED")
         if not rows:raise RuntimeError('EMPTY_SOURCE_REFUSE_OVERWRITE')
         snapshots[fmt]={'title':DESTS[fmt],'headers':headers,'rows':rows,'schema':schema,'source_date':item['date'],'source_id':item['sheet_id'],'synced_at':stamp}
+    headers,rows=etax_history(token,tabs,now.date(),snapshots['eTax Invoice']['headers'])
+    snapshots['eTax History']={'title':HISTORY,'headers':headers,'rows':rows,'schema':'HEADER_MATCHED','source_date':now.date().isoformat(),'source_id':'ALL_ETAX_MONTHS','synced_at':stamp}
     prefix='/open-apis/bitable/v1/apps/'+urllib.parse.quote(require('FEISHU_BASE_APP_TOKEN'),safe='')
     tables=list(list_pages(prefix+'/tables',token));matches=[t for t in tables if t.get('name')=='Online-Project']
     if len(matches)!=1:raise RuntimeError('ONLINE_SOURCE_AMBIGUOUS')
@@ -123,7 +162,8 @@ def publish(session,snapshots):
     tables={}
     for fmt,s in snapshots.items():
         tables[s['title']]=[s['headers']]+s['rows']
-        meaning={'Payment Outstanding':'Outstanding snapshot; absence is not payment evidence','Payment Receipt':'Receipt evidence; no automatic invoice settlement','Prepayments':'Prepayment evidence; not issued revenue','eTax Invoice':'eTax source; issuance requires explicit evidence','Online-Project':'Project status; forecast is not revenue'}[fmt]
+        meaning={'Payment Outstanding':'Outstanding snapshot; absence is not payment evidence','Payment Receipt':'Receipt evidence; no automatic invoice settlement','Prepayments':'Prepayment evidence; not issued revenue','eTax Invoice':'eTax source; issuance requires explicit evidence','Online-Project':'Project status; forecast is not revenue','eTax History':''}[fmt]
+        if fmt=='eTax History':continue  # its own tab; manifest readers expect the five sources
         manifest.append([fmt,s['source_date'],s['synced_at'],s['source_id'],len(s['rows']),s['schema'],meaning])
     tables['Feishu Source Manifest']=manifest
     meta=api(session,'GET','?fields=sheets.properties')
