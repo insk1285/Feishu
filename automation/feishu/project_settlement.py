@@ -122,7 +122,7 @@ def verified_full_payment(evidence):
     return invoice is not None and received is not None and received==invoice
 
 
-def finalize(row,receipt_fields=None):
+def finalize(row,receipt_fields=None,prepaid=None):
     item=dict(row)
     completion=cell(item,"Completion Evidence")
     ended=completion in {"CSS_EXPLICIT_FINAL_HANDOFF","LIFECYCLE_EXPLICIT_FINAL_HANDOFF",
@@ -140,7 +140,15 @@ def finalize(row,receipt_fields=None):
         bool(current_invoices and current_invoices!=receipt_invoices) or
         (current_gross is not None and
          current_gross!=parsed_amount(cell(receipt_fields,"Verified Invoice KRW"))))
-    ispaid=ended and verified and not positive_balance and not manual_scope_conflict
+    # Completion is payment: an exactly verified receipt with no open balance
+    # closes the project. A prepaid project's receipt is for its prepayment
+    # invoice, so it still needs explicit final handoff evidence as well.
+    # Payment for only some sub-projects cannot close the whole AMEA.
+    if prepaid is None:
+        prepaid=cell(item,"Prepayment").upper() in {"TRUE","YES","1"}
+    partial=completion in {"PARTIAL_SUBPROJECT_COMPLETION_REVIEW","MULTIPLE_SUBPROJECTS_COMPLETION_REVIEW"}
+    closes=ended or not (prepaid or partial)
+    ispaid=closes and verified and not positive_balance and not manual_scope_conflict
     if ispaid:
         item["Workflow Lane"]=ARCHIVE
         source_exact=cell(receipt_fields,"Receipt Verification Status")=="SOURCE_EXACT_VERIFIED"

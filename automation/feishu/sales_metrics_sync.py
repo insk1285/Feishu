@@ -1033,7 +1033,10 @@ def sync_board_table(token,path,desired,payment_matches=None,billing_context=Non
             elif not manual:
                 # Partial/unverified evidence remains visible for human review.
                 evidence=original
-            row=finalize(row,evidence)
+            # Prepaid: the board flag, or the user's own SIF type choice.
+            prepaid=(raw_value(row.get("Prepayment")).strip().upper() in {"TRUE","YES","1"}
+                     or raw_value(original.get(SIF_DECISION)).strip()=="Prepayment")
+            row=finalize(row,evidence,prepaid)
             if "SIF State" in row:
                 row.update(derive_sif_decision(row,original,evidence,billing))
             row.update(derive_signals(row))

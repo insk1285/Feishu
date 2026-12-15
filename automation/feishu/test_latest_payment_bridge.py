@@ -83,11 +83,18 @@ class LatestPaymentTests(unittest.TestCase):
                     outs=[out(sales=" Kim Taehoon ")]),manifest(),NOW)
         self.assertEqual(billing[P]["Payment Owner Scope"],"MY_VERIFIED")
 
-    def test_invoiced_but_not_completed_stays_active(self):
+    def test_paid_invoice_completes_without_final_report(self):
         matches,_,_=build_payment_evidence(sources(),manifest(),NOW)
         row={"Completion Evidence":"NOT_VERIFIED","Next Action":"QC"}
-        item=finalize(row,matches[P])
-        self.assertEqual(item["Workflow Lane"],ACTIVE)
+        self.assertEqual(finalize(row,matches[P])["Workflow Lane"],ARCHIVE)
+        # A prepaid project's receipt is its prepayment, not completion.
+        self.assertEqual(finalize({**row,"Prepayment":"YES"},matches[P])["Workflow Lane"],ACTIVE)
+        self.assertEqual(finalize(row,matches[P],prepaid=True)["Workflow Lane"],ACTIVE)
+        partial={"Completion Evidence":"PARTIAL_SUBPROJECT_COMPLETION_REVIEW"}
+        self.assertNotEqual(finalize(partial,matches[P])["Workflow Lane"],ARCHIVE)
+    def test_invoiced_but_unpaid_stays_active(self):
+        row={"Completion Evidence":"NOT_VERIFIED","Next Action":"QC"}
+        self.assertEqual(finalize(row,{})["Workflow Lane"],ACTIVE)
     def test_completed_with_exact_payment_moves_to_archived(self):
         matches,_,_=build_payment_evidence(sources(),manifest(),NOW)
         row={"Completion Evidence":"CSS_EXPLICIT_FINAL_HANDOFF"}
