@@ -16,6 +16,9 @@ DESTS={'Payment Outstanding':'Feishu Latest Outstanding','Payment Receipt':'Feis
 LIMIT=10000
 HISTORY='Feishu eTax History'
 HISTORY_DATE='Source Sheet Date'
+# Only what reconciliation reads: keeps the tab narrow (readback is A:AZ) and
+# copies no customer names or remarks.
+HISTORY_COLUMNS=('CMS Invoice Num','Quotation Number','Project Number','Amount','Sales')
 
 def text(value):
     if value is None:return ''
@@ -89,8 +92,8 @@ def read_grid(token,tab):
     return (data.get('valueRange') or {}).get('values') or []
 
 
-def etax_history(token,tabs,today,latest_headers):
-    """Every monthly eTax worksheet, projected onto the latest eTax header.
+def etax_history(token,tabs,today):
+    """Every monthly eTax worksheet, projected onto the reconciliation columns.
 
     Paid invoices leave Outstanding, and only the newest eTax month is
     mirrored, so older paid invoices had no invoice row to reconcile against.
@@ -101,7 +104,7 @@ def etax_history(token,tabs,today,latest_headers):
     months=sorted(((match[1],t) for t in tabs if isinstance(t.get('title'),str)
                    for match in [classify(t['title'],today)] if match and match[0]=='eTax Invoice'),
                   key=lambda x:x[0])
-    headers=[HISTORY_DATE]+list(latest_headers)
+    headers=[HISTORY_DATE]+list(HISTORY_COLUMNS)
     rows=[];skipped=0
     for day,tab in months:
         grid=read_grid(token,tab)
@@ -110,11 +113,13 @@ def etax_history(token,tabs,today,latest_headers):
         except RuntimeError:
             skipped+=1;continue
         names,body,schema=shape([[text(v) for v in r] for r in grid])
-        if schema!='HEADER_MATCHED' or validate_structure('eTax Invoice',names)!='MIRROR_STRUCTURAL_MATCH':
+        if (schema!='HEADER_MATCHED' or validate_structure('eTax Invoice',names)!='MIRROR_STRUCTURAL_MATCH'
+                or not set(HISTORY_COLUMNS).issubset(names)):
             skipped+=1;continue
         for r in body:
             row=dict(zip(names,r))
-            rows.append([day.isoformat()]+[row.get(h,'') for h in latest_headers])
+            if row['CMS Invoice Num'].strip():
+                rows.append([day.isoformat()]+[row[h] for h in HISTORY_COLUMNS])
     print('ETAX_HISTORY months='+str(len(months))+' skipped='+str(skipped)+' rows='+str(len(rows)))
     if not rows:raise RuntimeError('ETAX_HISTORY_EMPTY')
     return headers,rows
@@ -142,7 +147,7 @@ def collect():
                 raise RuntimeError("ETAX_PROJECTED_HEADER_BLOCKED")
         if not rows:raise RuntimeError('EMPTY_SOURCE_REFUSE_OVERWRITE')
         snapshots[fmt]={'title':DESTS[fmt],'headers':headers,'rows':rows,'schema':schema,'source_date':item['date'],'source_id':item['sheet_id'],'synced_at':stamp}
-    headers,rows=etax_history(token,tabs,now.date(),snapshots['eTax Invoice']['headers'])
+    headers,rows=etax_history(token,tabs,now.date())
     snapshots['eTax History']={'title':HISTORY,'headers':headers,'rows':rows,'schema':'HEADER_MATCHED','source_date':now.date().isoformat(),'source_id':'ALL_ETAX_MONTHS','synced_at':stamp}
     prefix='/open-apis/bitable/v1/apps/'+urllib.parse.quote(require('FEISHU_BASE_APP_TOKEN'),safe='')
     tables=list(list_pages(prefix+'/tables',token));matches=[t for t in tables if t.get('name')=='Online-Project']
