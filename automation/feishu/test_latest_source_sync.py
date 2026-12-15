@@ -85,6 +85,24 @@ class LatestTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ETAX_RAW_HEADER_MISSING"):
             validate_etax_raw_header([["Title"]])
 
+    def test_etax_history_reads_every_month_and_skips_bad_headers(self):
+        from unittest.mock import patch
+        import latest_source_sync as lss
+        tabs=[{"sheet_id":"a","title":"eTax - Nov Invoice 11.30","grid_properties":{"row_count":5}},
+              {"sheet_id":"b","title":"eTax - Dec Invoice 12.14","grid_properties":{"row_count":5}},
+              {"sheet_id":"c","title":"eTax - Oct Invoice 10.31","grid_properties":{"row_count":5}},
+              {"sheet_id":"d","title":"Payment Receipt 12.14","grid_properties":{"row_count":5}}]
+        head=["Quotation Number","Project Number","Amount","CMS Invoice Num"]
+        grids={"a":[head,["Q1","X1","10","111"]],"b":[head,["Q2","X2","20","222"]],"c":[["bad"]]}
+        def gate(grid):
+            if grid==[["bad"]]:raise RuntimeError("ETAX_RAW_HEADER_BLOCKED")
+        with patch.object(lss,"read_grid",side_effect=lambda token,tab:grids[tab["sheet_id"]]), \
+             patch.object(lss,"validate_etax_raw_header",side_effect=gate), \
+             patch("latest_four_mirror_parity.validate_structure",return_value="MIRROR_STRUCTURAL_MATCH"):
+            headers,rows=lss.etax_history("t",tabs,dt.date(2026,12,16),["CMS Invoice Num","Amount"])
+        self.assertEqual(headers,["Source Sheet Date","CMS Invoice Num","Amount"])
+        self.assertEqual(rows,[["2026-11-30","111","10"],["2026-12-14","222","20"]])
+
     def test_title_rows_and_duplicate_headers(self):
         h,r,s=shape([['Company report'],['Project Number','Amount','Amount'],['X123456','10','20']])
         self.assertEqual(s,'HEADER_MATCHED');self.assertEqual(h,['Project Number','Amount','Amount [2]']);self.assertEqual(len(r),1)

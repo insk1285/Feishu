@@ -165,8 +165,10 @@ def receipt_map(rows):
 def build_payment_evidence(sources,manifest,now=None):
     """Return exact receipt proof, invoice/balance context, and aggregate counts."""
     dates=source_dates(manifest,now)
+    # All monthly eTax sheets when mirrored: a paid invoice leaves Outstanding,
+    # and the latest month alone would drop it from reconciliation.
     invoices,invoice_conflicts=invoice_map(
-        sources.get("Feishu Latest eTax",[]),
+        sources.get("Feishu eTax History") or sources.get("Feishu Latest eTax",[]),
         sources.get("Feishu Latest Outstanding",[]))
     receipts,receipt_conflicts=receipt_map(sources.get("Feishu Latest Receipts",[]))
     groups=defaultdict(list)
