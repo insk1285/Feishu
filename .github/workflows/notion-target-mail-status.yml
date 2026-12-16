@@ -39,7 +39,7 @@ jobs:
           python-version: '3.11'
       - name: Syntax and offline tests (no secrets)
         run: |
-          python3 -m py_compile automation/notion_targets/notion_store.py automation/notion_targets/target_logic.py automation/notion_targets/target_mail_status.py automation/notion_targets/push_candidates.py automation/notion_targets/feishu_projects.py automation/notion_targets/daily_digest.py
+          python3 -m py_compile automation/notion_targets/notion_store.py automation/notion_targets/target_logic.py automation/notion_targets/target_mail_status.py automation/notion_targets/push_candidates.py automation/notion_targets/feishu_projects.py automation/notion_targets/daily_digest.py automation/notion_targets/unanswered_mail.py
           python3 -m unittest discover -s automation/notion_targets -p 'test_*.py' -v
 
   update-notion:

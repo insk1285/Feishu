@@ -70,10 +70,11 @@ def main(argv):
         if amea:
             project_ids[amea] = rec["record_id"]
     try:
-        unanswered = tl.unanswered_index(ua.table(session, ua.OUTPUT, "U", 1600))
+        unanswered_rows = ua.table(session, ua.OUTPUT, "U", 1600)
+        unanswered = tl.unanswered_index(unanswered_rows)
     except Exception as e:  # tab missing/unreadable: keep previous unanswered values in Notion
         print(f"UNANSWERED_READ_SKIPPED reason={type(e).__name__}")
-        unanswered = None
+        unanswered_rows, unanswered = None, None
 
     auto_state = os.environ.get("NOTION_TARGET_AUTO_STATE", "true").strip().lower() != "false"
     now = tl.to_ms(dt.datetime.now(dt.timezone.utc))
@@ -116,6 +117,11 @@ def main(argv):
             updates.append((rec["record_id"], diff))
     if not dry:
         notion.update(T_CAND, updates)
+    import notion_store
+    # One row per unanswered mail, any sender (real Notion only; offline tests use a fake).
+    if unanswered_rows is not None and type(notion) is notion_store.Notion:
+        import unanswered_mail
+        unanswered_mail.sync(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"], unanswered_rows, dry=dry)
     print("NOTION_TARGET_STATUS_" + ("DRY_RUN" if dry else "PASS"),
           f"messages={len(messages)} rows_changed={len(updates)}",
           " ".join(f"{k}={v}" for k, v in sorted(stats.items())),
