@@ -1,0 +1,64 @@
+name: Notion Weekly Quote and Monthly Revenue
+# Notion "3. Weekly Quote" and "4. Monthly Revenue" <- Feishu Weekly Quote KPI and
+# Monthly Tax Invoice (read-only). Counts-only logs.
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.workflow }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan reads only; apply writes the Notion tables'
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+      scheduler_tick:
+        description: 'Set by the repository scheduler (automation/ops/scheduler.py)'
+        type: string
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - automation/notion_targets/feishu_trends.py
+      - automation/notion_targets/test_feishu_trends.py
+      - .github/workflows/notion-trends.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m unittest discover -s automation/notion_targets -p 'test_feishu_trends.py' -v
+
+  sync:
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: notion-trends
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: TaehoonServer
+    timeout-minutes: 15
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      NOTION_PARENT_PAGE: ${{ secrets.NOTION_PARENT_PAGE }}
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 automation/notion_targets/feishu_trends.py --mode "$MODE"
