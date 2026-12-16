@@ -50,6 +50,18 @@ def norm_subject(value):
         value=re.sub(r"^(?:re|fw|fwd|답장|전달)\s*[:：]\s*","",value,flags=re.I).strip()
     return re.sub(r"\s+"," ",value).casefold()
 
+MSGID=re.compile(r"<[^<>\s]+>")
+
+
+def thread_ids(r, own=True):
+    """Message-IDs that tie a mail to its thread: its own id (when own) plus
+    In-Reply-To and References."""
+    ids=set(MSGID.findall(str(r.get("in_reply_to") or ""))+MSGID.findall(str(r.get("references") or "")))
+    if own:
+        ids.update(MSGID.findall(str(r.get("message_id") or "")))
+    return {i.casefold() for i in ids}
+
+
 def addresses(value):
     return {addr.casefold() for _,addr in getaddresses([str(value or "")]) if addr}
 
@@ -117,6 +129,10 @@ def candidates(messages, exclusions, senders, rules=None, sender_rules=None):
             recipients=addresses(r.get("recipient_to")) | addresses(r.get("cc"))
             if any(not internal_address(addr) for addr in recipients):
                 outbound.append(r)
+    # Thread evidence: an outbound mail that replies into the same thread
+    # (In-Reply-To / References) answers it even when the subject changed.
+    for sent in outbound:
+        sent["_refs"]=thread_ids(sent,own=False)
     now=dt.datetime.now(dt.timezone.utc).isoformat()
     result=[]
     seen_conversations=set()
@@ -153,6 +169,11 @@ def candidates(messages, exclusions, senders, rules=None, sender_rules=None):
             for sent in outbound
         )
         if matched:continue
+        thread=thread_ids(m)
+        if thread and any(sent["_at"] and sent["_at"]>=m["_at"] and sent["_refs"] & thread
+                          for sent in outbound):
+            buckets["THREAD_HEADER_REPLIED"]=buckets.get("THREAD_HEADER_REPLIED",0)+1
+            continue
         conversation=(tuple(sorted(mail_from)),m["_sub"])
         if conversation in seen_conversations:continue
         seen_conversations.add(conversation)
@@ -176,6 +197,7 @@ def candidates(messages, exclusions, senders, rules=None, sender_rules=None):
                        m.get("recipient_to",""),m.get("cc",""),projects,review_note,
                        m["_sub"],"inbox:"+str(m.get("imap_uid","")),"",now,bucket])
         if len(result)>=1500:break
+    candidates.last_stats=dict(buckets)
     return result
 
 def main():
@@ -200,6 +222,7 @@ def main():
             json={"values":[HEADER]+result})
     print("CSS_UNANSWERED_AUTO_PASS candidates="+str(len(result))+
           " exclusions="+str(len(excludes))+" sender_rules="+str(len(senders))+
+          " thread_header_replied="+str(getattr(candidates,"last_stats",{}).get("THREAD_HEADER_REPLIED",0))+
           " status=CLASSIFIED_ADVISORY")
 if __name__=="__main__":
     try:main()
