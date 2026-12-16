@@ -439,14 +439,30 @@ class StatementLedgerTransitionTests(unittest.TestCase):
         self.assertEqual(row[5],"INVOICE_ONLY_NO_ADDITIONAL_REVENUE")
         self.assertFalse(any(coord=="F2" for coord,_ in updates))
 
-    def test_confirmed_amea_suffix_corrects_ledger(self):
-        self.key = "J002-X209SC26102743-Z01"
-        self.current = list(self.current); self.current[14] = self.key
-        self.current[0] = "AMEA2026092878"; self.amea = "AMEA2026092878-01"
+    def test_invoice_sub_amea_matches_base_and_updates_ledger(self):
+        self.current = list(self.current); self.amea = self.amea + "-01"
         updates = self.calls([self.invoice("209126001100",22704000)])
-        self.assertIn(("A2",[["AMEA2026092878-01"]]),updates)
+        self.assertIn(("A2",[[self.amea]]),updates)
         row = next(values[0] for coord,values in updates if coord=="G2")
         self.assertEqual(row[0],"STATEMENT_INVOICED")
+
+    def test_ledger_sub_keeps_sub_when_invoice_names_base(self):
+        self.current = list(self.current); self.current[0] = self.amea + "-01"
+        updates = self.calls([self.invoice("209126001100",22704000)])
+        self.assertFalse(any(coord=="A2" for coord,_ in updates))
+
+    def test_different_subs_still_block(self):
+        self.current = list(self.current); self.current[0] = self.amea + "-02"
+        self.amea = self.amea + "-01"
+        with self.assertRaises(RuntimeError):
+            self.calls([self.invoice("209126001100",22704000)])
+
+    def test_same_project_rules(self):
+        f = self.module.same_project
+        self.assertTrue(f("AMEA2026092878","AMEA2026092878-01"))
+        self.assertTrue(f("amea2026092878-01","AMEA2026092878-01"))
+        self.assertFalse(f("AMEA2026092878-01","AMEA2026092878-02"))
+        self.assertFalse(f("AMEA2026092878","AMEA2026092879-01"))
 
     def test_unconfirmed_amea_mismatch_still_blocks(self):
         self.current = list(self.current); self.current[0] = "AMEA2026000000"
