@@ -22,7 +22,6 @@ BUDGET = {
     "feishu-sheets-discovery.yml": 8,
     "feishu-latest-four.yml": 8,
     "feishu-latest-four-schema.yml": 12,
-    "feishu-automation-run-history.yml": 24,
 }
 TOTAL_BUDGET = 64
 
@@ -93,12 +92,6 @@ class ProbeScheduleBudget(unittest.TestCase):
         gaps = [b - a for a, b in zip(times, times[1:])] + [times[0] + 1440 - times[-1]]
         # Leave at least one hour for GitHub scheduler delay and run time.
         self.assertLessEqual(max(gaps), (window_h - 1) * 60)
-
-    def test_run_history_keeps_event_driven_updates(self):
-        text = (W / "feishu-automation-run-history.yml").read_text(encoding="utf-8")
-        head = text.split("permissions:", 1)[0]
-        self.assertIn("workflow_run:", head)
-        self.assertIn("types: [requested, in_progress, completed]", head)
 
     def test_probes_avoid_writer_start_minutes(self):
         writer = set()

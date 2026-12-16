@@ -144,6 +144,9 @@ def mark():
             print("MARK_ALREADY name=" + MARK_PREFIX + name)
             continue
         hits = [i for i, (n, t) in current.items() if n == name and t == typ]
+        if not hits:
+            print("MARK_GONE name=" + name)  # deleted by retire_stale_tables.py
+            continue
         if len(hits) != 1:
             raise RuntimeError("MARK_WIDGET_MATCHED_" + str(len(hits)))
         cli("+dashboard-block-update", "--base-token", BASE, "--dashboard-id", dash,
@@ -155,6 +158,9 @@ def mark():
         if now == MARK_PREFIX + name:
             print("MARK_ALREADY dashboard=" + now)
             continue
+        if now is None:
+            print("MARK_GONE dashboard=" + name)
+            continue
         if now != name:
             raise RuntimeError("MARK_DASHBOARD_NAME_UNEXPECTED")
         cli("+dashboard-update", "--base-token", BASE, "--dashboard-id", dash,
@@ -163,8 +169,8 @@ def mark():
         print("MARKED_DASHBOARD name=" + MARK_PREFIX + name)
     names = dashboard_names()
     left = {n for n, _ in widgets(PROJECT_DASHBOARD).values()}
-    ok = all(MARK_PREFIX + n in left for _, n, _ in MARK_WIDGETS) and all(
-        names.get(d) == MARK_PREFIX + n for d, n in MARK_DASHBOARDS)
+    ok = all(n not in left for _, n, _ in MARK_WIDGETS) and all(
+        names.get(d) in (None, MARK_PREFIX + n) for d, n in MARK_DASHBOARDS)
     if not ok:
         raise RuntimeError("MARK_READBACK_MISMATCH")
     print("MARK_PASS renamed=" + str(renamed) + " deleted=0")

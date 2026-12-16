@@ -21,7 +21,6 @@ from shortcut_chart_dashboards import (
     CHARTS, expected_components, verify_components,
 )
 from native_dashboard_cli import cli, find_named, TITLE as OVERVIEW_TITLE
-from project_quote_operating_sync import TABLES as PROJECT_OPS_TABLES
 
 
 def exact_url(url, expected_table, expected_view=None):
@@ -60,15 +59,6 @@ def target_routes(token,root,tables):
             if match!=PROJECT_OPS_DASHBOARD_ID:
                 raise SafeError("SHORTCUT_PROJECT_DASHBOARD_ID_MISMATCH")
             result[key]=(BASE_URL+"?table="+match,"DASHBOARD_VERIFIED")
-        elif key in EXTERNAL_SHORTCUT_KEYS:
-            kind="active" if key=="PROJECT_ACTIVE_QUOTE" else "billing"
-            table_name=PROJECT_OPS_TABLES[kind][0]
-            tid=tables.get(table_name)
-            if not tid or not tid.startswith("tbl"):
-                raise SafeError("SHORTCUT_PROJECT_TABLE_MISSING_"+key)
-            rows=list_all(target_path(root,tid)+"/records",token,"shortcut_project_records")
-            if not rows:raise SafeError("SHORTCUT_PROJECT_TABLE_EMPTY_"+key)
-            result[key]=(BASE_URL+"?table="+tid,"PROJECT_TABLE_VERIFIED")
         else:
             entry=definition.get(key)
             if not entry:

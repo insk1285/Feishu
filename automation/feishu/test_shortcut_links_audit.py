@@ -12,8 +12,6 @@ LINKS={
     "SIF_EVIDENCE":(BASE_URL+"?table=tblSif1234&view=vewSif1234","VIEW_VERIFIED"),
     "X_MY_PROJECTS":(BASE_URL+"?table="+PROJECT_OPS_DASHBOARD_ID,"DASHBOARD_VERIFIED"),
     "PAYMENT_FOLLOWUP":(BASE_URL+"?table=tblPayment1234&view=vewPayment1234","VIEW_VERIFIED"),
-    "PROJECT_ACTIVE_QUOTE":(BASE_URL+"?table=tblActive1234","PROJECT_TABLE_VERIFIED"),
-    "PROJECT_BILLING_QUOTE":(BASE_URL+"?table=tblBilling1234","PROJECT_TABLE_VERIFIED"),
 }
 
 def records():
@@ -85,8 +83,6 @@ class LinkAuditTests(unittest.TestCase):
         tables={
             "SIF Evidence Tracker":"tblSif1234",
             "Project Progress Board":"tblPayment1234",
-            "프로젝트 운영 · 진행 중 (Quote)":"tblActive1234",
-            "프로젝트 운영 · 완료·결제 (Quote)":"tblBilling1234"
         }
         vmap=[
             {"SIF 승인 확인 필요":"vewSif1234"},
@@ -98,8 +94,7 @@ class LinkAuditTests(unittest.TestCase):
         with mock.patch.object(a,"cli",return_value=[]),\
              mock.patch.object(a,"find_named",side_effect=find),\
              mock.patch.object(a,"verify_components"),\
-             mock.patch.object(a,"list_views",side_effect=vmap),\
-             mock.patch.object(a,"list_all",return_value=[{"record_id":"rec1"}]):
+             mock.patch.object(a,"list_views",side_effect=vmap):
             output=a.target_routes("token","root",tables)
         self.assertEqual(output,LINKS)
 
