@@ -104,6 +104,8 @@ SCHEDULE = {
     "sfdc-2026-krw-price-candidates.yml": ["25 12 * * *"],
     "sfdc-oppo-quote-popular-patterns.yml": ["15 12 * * *"],
     "sif-evidence-tracker.yml": ["25 1,9 * * *"],
+    # Writes Monthly Revenue Cancellation; its workflow_run chain never fires.
+    "css-revenue-net-vat.yml": ["40 1,9,17 * * *"],
     "sif-po-issue-diagnosis.yml": ["45 2,11 * * *"],
     "ckd-drive-intake.yml": ["7,37 * * * *"],
     # Notion trackers. Their workflow_run chains never fire after a scheduler-dispatched
@@ -155,6 +157,7 @@ DISPATCH = {
     "notion-daily-digest.yml": {"dry_run": "false"},
     "css-project-dashboard-ledger.yml": {"mode": "apply"},
     "notion-prepayments.yml": {"mode": "apply"},
+    "css-revenue-net-vat.yml": {"publish_feishu": "true"},
 }
 BOT = "github-actions[bot]"
 

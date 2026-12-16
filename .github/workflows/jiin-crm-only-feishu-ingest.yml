@@ -60,7 +60,7 @@ jobs:
           python3 -m py_compile automation/feishu/jiin_crm_filtered_ingest.py automation/feishu/jiin_crm_full_scan.py
   import:
     needs: offline_tests
-    # import-only refreshes the CRM inbox for Notion. The separate tracker writers require true.
+    # import-only refreshes the CRM inbox for Notion and the SIF Evidence / Contract PO trackers; the other Jiin audits require true.
     if: >-
       needs.offline_tests.result == 'success' &&
       ((github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == '') ||

@@ -118,7 +118,7 @@ DB 한 개를 관리한다. 기존 후보·근거·프로젝트 DB와 Feishu 원
 
 `main`에서 **Feishu Sources Payment Online Monthly Unified**, **Notion Target Mail Status**,
 **Jiin CRM Sender-Only Feishu Import** 중 하나가 성공하면 자동 실행된다.
-저장소 변수 `JIIN_CRM_READY=import-only`는 6시간마다 Jiin의 CRM 알림을 수집한다.
+저장소 변수 `JIIN_CRM_READY=import-only`는 6시간마다 Jiin의 CRM 알림을 수집하고, SIF Evidence·Contract PO 트래커도 실행한다.
 Actions → **Notion On-going Projects** → Run workflow에서
 `plan`으로 변경 예정 건수만 보거나 `apply`로 반영하고 재조회할 수 있다. 같은 이름의 DB가 여러 개이거나
 공개 DB, 속성 타입 불일치가 발견되면 쓰기를 중단한다. 생성 요청의 응답이 유실되면 다음 실행에서
