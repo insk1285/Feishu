@@ -108,6 +108,7 @@ SCHEDULE = {
     "css-project-dashboard-ledger.yml": ["5 0,3,6,9,12,15,18,21 * * *"],
     # after feishu-sources-unified (:25) refreshed the Prepayments mirror
     "notion-prepayments.yml": ["45 0,3,6,9,12,15,18,21 * * *"],
+    "notion-trends.yml": ["38 * * * *"],
 }
 
 # Workflows that branch on the event or need inputs to act like a cron tick.
@@ -147,6 +148,7 @@ DISPATCH = {
     "notion-daily-digest.yml": {"dry_run": "false"},
     "css-project-dashboard-ledger.yml": {"mode": "apply"},
     "notion-prepayments.yml": {"mode": "apply"},
+    "notion-trends.yml": {"mode": "apply"},
     "css-revenue-net-vat.yml": {"publish_feishu": "true"},
 }
 BOT = "github-actions[bot]"
