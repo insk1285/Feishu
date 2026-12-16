@@ -198,16 +198,14 @@ class PublisherTests(unittest.TestCase):
         self.assertIn("NOT Vercel OAuth/Preview E2E",api[8])
         self.assertEqual(api[9],"css-source-backed-api-contract.yml")
     def test_all_critical_workflows_have_independent_recent_status(self):
-        expected={"css-p0-parallel-verification.yml",
-                  "css-vercel-build-scope-guard.yml",
+        expected={"css-vercel-build-scope-guard.yml",
                   "css-operational-acceptance.yml",
-                  "sales-payment-reconciliation.yml",
                   "integrity-hold-board.yml"}
         refs=[entry[2] for entry in WORKFLOWS]
         self.assertEqual(len(refs),len(set(refs)))
         self.assertTrue(expected.issubset(set(refs)))
         rows=make_rows(lambda filename:[run(id=98765)],NOW)
-        self.assertEqual(len(rows),22)
+        self.assertEqual(len(rows),19)
         for label in ("Feishu Unified Writer","Feishu Recovery Watchdog",
                       "CSS Original/Mirror Audit"):
             self.assertIn(label, [r[0] for r in rows[1:]])

@@ -4,7 +4,6 @@ on:
     paths:
       - 'automation/ops/revenue_cross_source_audit.py'
       - 'automation/ops/test_revenue_cross_source_audit.py'
-      - '.github/workflows/parallel-sales-verification.yml'
       - 'automation/feishu/latest_four_schema_audit.py'
       - 'automation/feishu/test_latest_four_schema_header.py'
       - '.github/workflows/feishu-latest-four-schema.yml'
