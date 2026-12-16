@@ -36,6 +36,13 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(updates, [("a", {"대기(일)": 2})])
         self.assertEqual(archive, ["b"])
 
+    def test_subject_that_looks_like_a_date_is_text(self):
+        rows = [sheet("inbox:1", subject="[RNA-seq] 2026-12-15 샘플 안내 및 엑셀 표기 관련")]
+        creates, _, _ = um.plan(rows, [], TODAY)
+        after = [{"record_id": "x", "fields": {**creates[0], "제목": "[RNA-seq] 다른 제목 2026-12-15 및 기타"}}]
+        _, updates, _ = um.plan(rows, after, TODAY)
+        self.assertEqual(list(updates[0][1]), ["제목"])
+
     def test_idempotent(self):
         rows = [sheet("inbox:1")]
         creates, _, _ = um.plan(rows, [], TODAY)
