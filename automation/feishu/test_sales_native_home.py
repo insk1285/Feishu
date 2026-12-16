@@ -16,8 +16,8 @@ class PortalTests(unittest.TestCase):
 
     def test_full_menu_view_filter_is_empty_and_existing_views_are_untouched(self):
         self.assertEqual(p.FULL_VIEW,"전체 메뉴")
-        self.assertEqual(len(p.MENUS),36)
-        self.assertIn("AUTOMATION_HISTORY",{x[0] for x in p.MENUS})
+        self.assertEqual(len(p.MENUS),35)
+        self.assertNotIn("AUTOMATION_HISTORY",{x[0] for x in p.MENUS})
         from unittest.mock import patch
         proper={"view_name":p.FULL_VIEW,"view_type":"grid",
                 "property":{"filter_info":{"conditions":[]}}}
@@ -40,12 +40,11 @@ class PortalTests(unittest.TestCase):
     def test_shortcut_exact_seven_and_existing_twelve(self):
         self.assertEqual(p.SHORTCUT_KEYS,(
             "MONTHLY_TREND","WEEKLY_TREND","SIF_EVIDENCE",
-            "X_MY_PROJECTS","PAYMENT_FOLLOWUP",
-            "PROJECT_ACTIVE_QUOTE","PROJECT_BILLING_QUOTE"))
+            "X_MY_PROJECTS","PAYMENT_FOLLOWUP"))
         self.assertEqual(len(p.PINNED_KEYS),13)
         cfg=p.shortcut_filter("fldMain")
         self.assertEqual(cfg["conjunction"],"or")
-        self.assertEqual(len(cfg["conditions"]),7)
+        self.assertEqual(len(cfg["conditions"]),5)
         view={"view_name":p.SHORTCUT_VIEW,"view_type":"grid",
               "property":{"filter_info":cfg}}
         self.assertTrue(p.shortcut_filter_matches(view,"fldMain"))
@@ -110,12 +109,9 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(project["바로가기"]["text"],p.GRAPH_LINK_LABELS["X_MY_PROJECTS"])
         self.assertEqual(project["바로가기 URL"],p.BASE_URL+"?table="+p.PROJECT_OPS_DASHBOARD_ID)
         self.assertEqual(project["화면"],"07 · 전체 현황")
-        for key,tid in (("PROJECT_ACTIVE_QUOTE","tblActive123"),("PROJECT_BILLING_QUOTE","tblBilling123")):
-            self.assertTrue(p.valid_menu_url(key,p.BASE_URL+"?table="+tid))
-            self.assertFalse(p.valid_menu_url(key,p.BASE_URL+"?table="+tid+"&view=vewWrong"))
         self.assertIsNone(p.chart_shortcut_url("MONTHLY_TREND",{}))
         self.assertFalse(p.valid_menu_url("MONTHLY_TREND",p.BASE_URL+"?table=blkInvalid&view=v"))
-        self.assertEqual(len(p.SHORTCUT_KEYS),7)
+        self.assertEqual(len(p.SHORTCUT_KEYS),5)
 
     def test_real_invoice_ledger_link_is_not_monthly_summary(self):
         target=p.BASE_URL+"?table=tblInvoiceLedger1234"

@@ -85,9 +85,6 @@ MENUS = (
      "전체 승인 Quote를 표시하고 Active 검증 및 합산 제외 체크에 따라 집계"),
     ("SFDC_COMMANDS","05 SFDC 실행","SFDC 실행 요청","SFDC_COMMAND_QUEUE",
      "SFDC Requests","Salesforce 원본 + 승인된 실행 큐","기존 Lead 또는 Oppo+Quote 선택·수정 후 검증 요청; 저장은 승인과 재조회 필수"),
-    ("AUTOMATION_HISTORY","06 운영","자동화 단계·실행 이력","Automation Run History",
-     "현재 단계·다음 실행","GitHub Actions · 진행 FLAG·예약 감시·실행 이력",
-     "시작·중간·완료 FLAG, 현재 작업과 다음 실행 시간. 최근 운영 실행·확인 필요·전체 이력은 같은 Feishu 테이블의 View로 제공"),
     ("ACCOUNTS","05 SFDC 준비","기관별 고객","Accounts",
      "기관별 고객","새 Feishu Base 운영 테이블","빈 테이블이면 데이터 연결 준비로 표시"),
     ("CONTACTS","05 SFDC 준비","한글 고객 검색","Contacts",
@@ -166,7 +163,10 @@ GRAPH_LINK_LABELS={
     "X_MY_PROJECTS":"Novogene 전체 현황",
 }
 PROJECT_OPS_DASHBOARD_ID="blkzYT2OAVQssL3Y"
-EXTERNAL_SHORTCUT_KEYS=("PROJECT_ACTIVE_QUOTE","PROJECT_BILLING_QUOTE")
+# The two Quote project tables were retired (2026-12); Project Progress Board
+# views replace them. Home rows of retired menus are removed by update_home.
+EXTERNAL_SHORTCUT_KEYS=()
+RETIRED_MENU_KEYS=("AUTOMATION_HISTORY","PROJECT_ACTIVE_QUOTE","PROJECT_BILLING_QUOTE")
 
 def chart_shortcut_url(key,environ=None):
     environ=os.environ if environ is None else environ
@@ -378,13 +378,22 @@ def same(original,expected):
 def update_home(token,path,desired):
     existing = list_all(path+"/records",token,"portal_existing")
     indexed={}
+    retired=[]
     for record in existing:
         key=plain_field((record.get("fields") or {}).get("Menu Key")).strip()
         if not key:
             continue
         if key in indexed:
             raise SafeError("PORTAL_DUPLICATE_MENU_KEY")
+        if key in RETIRED_MENU_KEYS:
+            retired.append(record["record_id"])
+            continue
         indexed[key]=record
+    if retired:
+        result=api("POST",path+"/records/batch_delete",token,data={"records":retired},
+                   action="portal_retire_menu")
+        if len(result.get("records") or [])!=len(retired):
+            raise SafeError("PORTAL_RETIRE_NOT_CONFIRMED")
     creates=[]; updates=[]; unchanged=0
     now=dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
     for item in desired:
@@ -404,19 +413,21 @@ def update_home(token,path,desired):
                        action="portal_"+operation)
             if len(result.get("records") or [])!=len(chunk):
                 raise SafeError("PORTAL_UPSERT_NOT_CONFIRMED")
-    if creates or updates:
+    if creates or updates or retired:
         check=list_all(path+"/records",token,"portal_readback")
         found={}
         for r in check:
             key=plain_field((r.get("fields") or {}).get("Menu Key")).strip()
             if key in found:
                 raise SafeError("PORTAL_READBACK_DUPLICATE_MENU")
+            if key in RETIRED_MENU_KEYS:
+                raise SafeError("PORTAL_RETIRED_MENU_STILL_PRESENT")
             found[key]=r.get("fields") or {}
         for item in desired:
             if item["Menu Key"] not in found or not same(found[item["Menu Key"]],item):
                 raise SafeError("PORTAL_READBACK_MISMATCH")
     print("PORTAL_APPLY_PASS created="+str(len(creates))+" updated="+str(len(updates))+
-          " unchanged="+str(unchanged)+" routes="+str(len(desired))+
+          " unchanged="+str(unchanged)+" retired="+str(len(retired))+" routes="+str(len(desired))+
           " source_table_record_writes=0")
 
 
@@ -453,7 +464,7 @@ def ensure_curated_view(token,path):
 
 
 def shortcut_filter(field_id):
-    if len(SHORTCUT_KEYS) != 7 or len(set(SHORTCUT_KEYS)) != 7:
+    if len(SHORTCUT_KEYS) != 5 or len(set(SHORTCUT_KEYS)) != 5:
         raise SafeError("PORTAL_SHORTCUT_DUPLICATE_OR_MISSING_KEYS")
     if not (set(SHORTCUT_KEYS)-set(EXTERNAL_SHORTCUT_KEYS)).issubset(PINNED_KEYS):
         raise SafeError("PORTAL_SHORTCUT_NOT_CURATED")
@@ -491,7 +502,7 @@ def shortcut_filter_matches(view, field_id):
 
 
 def ensure_shortcut_view(token,path):
-    """Keep all seven verified shortcut routes, including two Quote project lists."""
+    """Keep the five verified shortcut routes."""
     from setup_sales_web import get_view
     views=list_views(token,path)
     view_id=views.get(SHORTCUT_VIEW)
@@ -513,7 +524,7 @@ def ensure_shortcut_view(token,path):
             action="portal_shortcut_filter")
     if not shortcut_filter_matches(get_view(token,path,view_id),fid):
         raise SafeError("PORTAL_SHORTCUT_FILTER_READBACK_MISMATCH")
-    print("PORTAL_SHORTCUT_FILTER_PASS shown=7 hidden_from_shortcut="
+    print("PORTAL_SHORTCUT_FILTER_PASS shown="+str(len(SHORTCUT_KEYS))+" hidden_from_shortcut="
           +str(len(MENUS)+len(EXTERNAL_SHORTCUT_KEYS)-len(SHORTCUT_KEYS))+" unchanged_curated="+str(len(CURATED_ORDER))+" changed="+str(int(changed)))
     return view_id
 
