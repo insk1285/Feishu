@@ -39,7 +39,7 @@ jobs:
           python3 -m unittest discover -s automation/feishu -p 'test_sales_native_home.py' -v
   sync:
     needs: tests
-    if: ${{ needs.tests.result == 'success' && github.event_name != 'pull_request' && vars.JIIN_CRM_READY == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ needs.tests.result == 'success' && github.event_name != 'pull_request' && (vars.JIIN_CRM_READY == 'true' || vars.JIIN_CRM_READY == 'import-only') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: TaehoonServer

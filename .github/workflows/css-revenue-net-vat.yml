@@ -1,4 +1,5 @@
 name: CSS Verified Net Revenue VAT Audit
+run-name: ${{ inputs.scheduler_tick && format('scheduled {0}', inputs.scheduler_tick) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
 on:
   pull_request:
     paths:
@@ -16,8 +17,14 @@ on:
     workflows: ['CSS QQ Mail Read-only Probe']
     types: [completed]
     branches: [main]
+  # The workflow_run chain never fires after a scheduler-dispatched probe;
+  # the Repository Scheduler ticks it (automation/ops/scheduler.py).
   workflow_dispatch:
     inputs:
+      scheduler_tick:
+        description: 'Set only by the Repository Scheduler (cron tick, UTC)'
+        type: string
+        default: ''
       publish_feishu:
         description: 'Also sync verified mail-only Monthly Tax Invoice to Feishu'
         type: boolean
