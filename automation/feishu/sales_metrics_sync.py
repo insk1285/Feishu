@@ -162,14 +162,14 @@ def req_sheet(session,book,title,limit):
     res=None
     timeout_count=0
     safe_tab=re.sub(r"[^a-zA-Z0-9]+","_",title)
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             res=session.get(url,timeout=45)
         except Timeout:
             # Only retry idempotent reads; a timeout is not a valid snapshot.
             # Limit timeout retries independently of HTTP status retries.
             timeout_count+=1
-            if timeout_count>=3 or attempt==5:
+            if timeout_count>=3 or attempt==7:
                 raise SafeError("SHEETS_READ_TIMEOUT_"+safe_tab) from None
             delay=min(8.0,float(2**(attempt+1)))
             print("SHEETS_READ_TIMEOUT_RETRY tab="+safe_tab+
@@ -177,13 +177,14 @@ def req_sheet(session,book,title,limit):
                   " delay_seconds="+str(delay),flush=True)
             time.sleep(delay)
             continue
-        if res.status_code not in (429,500,502,503,504) or attempt==5:
+        if res.status_code not in (429,500,502,503,504) or attempt==7:
             break
         try:
             retry_after=float(res.headers.get("Retry-After","0"))
         except (TypeError,ValueError):
             retry_after=0.0
-        delay=min(45.0,max(2.0,float(2**(attempt+1)),retry_after))
+        # Sheets quota is per minute; ~4 minutes of waits outlast a burst.
+        delay=min(65.0,max(2.0,float(2**(attempt+1)),retry_after))
         print("SHEETS_READ_TRANSIENT_RETRY tab="+
               re.sub(r"[^a-zA-Z0-9]+","_",title)+
               " status="+str(res.status_code)+
