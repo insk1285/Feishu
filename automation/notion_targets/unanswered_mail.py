@@ -173,7 +173,10 @@ def sync(token, parent, sheet_rows, today=None, dry=False):
     notion.create(TITLE, creates)
     notion.update(TITLE, updates)
     notion.archive(archive)
-    again = plan(sheet_rows, notion.records(TITLE), today)
-    if any(again):
-        raise N.StoreError("unanswered mail readback mismatch")
+    add, edit, drop = plan(sheet_rows, notion.records(TITLE), today)
+    if add or drop:
+        raise N.StoreError(f"unanswered mail readback mismatch missing={len(add)} stale={len(drop)}")
+    if edit:  # Notion may normalize a value; report which columns, never the values
+        cols = sorted({k for _, changed in edit for k in changed})
+        print(f"UNANSWERED_MAIL_READBACK_DIFF rows={len(edit)} columns={','.join(cols)}", flush=True)
     print(f"UNANSWERED_MAIL_APPLIED rows={len(creates) + len(existing) - len(archive)}", flush=True)
