@@ -135,3 +135,6 @@ if __name__ == "__main__":
     except (StoreError, RuntimeError) as e:
         print("NOTION_TARGET_STATUS_FAILED " + str(e).split(" — ")[0][:300], file=sys.stderr)
         sys.exit(1)
+    except Exception as e:  # public logs: no traceback, it can quote mail data
+        print(f"NOTION_TARGET_STATUS_FAILED {type(e).__name__}", file=sys.stderr)
+        sys.exit(1)

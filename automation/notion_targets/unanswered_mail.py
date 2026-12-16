@@ -68,11 +68,18 @@ def wanted_rows(sheet_rows, today):
     return wanted
 
 
-def _same(a, b):
+def _instant(v):
+    try:
+        return dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _same(a, b, key=None):
     if a in (None, "") and b in (None, ""):
         return True
-    if isinstance(a, str) and isinstance(b, str) and len(a) >= 19 and len(b) >= 19 and a[4] == "-" and b[4] == "-":
-        return dt.datetime.fromisoformat(a.replace("Z", "+00:00")) == dt.datetime.fromisoformat(b.replace("Z", "+00:00"))
+    if key == "받은 시각":  # Notion echoes the instant in its own format
+        return _instant(a) is not None and _instant(a) == _instant(b)
     return a == b
 
 
@@ -92,7 +99,7 @@ def plan(sheet_rows, notion_rows, today):
             creates.append(row)
             continue
         old = have[key]["fields"]
-        changed = {k: v for k, v in row.items() if not _same(old.get(k), v)}
+        changed = {k: v for k, v in row.items() if not _same(old.get(k), v, k)}
         if changed:
             updates.append((have[key]["record_id"], changed))
     return creates, updates, archive
