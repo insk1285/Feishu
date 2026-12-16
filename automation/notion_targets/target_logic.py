@@ -267,7 +267,9 @@ def desired_fields(state, mail, unanswered, auto_state=True):
          "마지막 발송": mail["last_sent_ms"], "마지막 수신": mail["last_recv_ms"],
          "미회신 건수": unanswered["count"] if unanswered else 0,
          "미회신 최장 대기(일)": unanswered["max_days"] if unanswered else 0,
-         "미회신 최근 제목": unanswered["latest_subject"] if unanswered else ""}
+         "미회신 최근 제목": unanswered["latest_subject"] if unanswered else "",
+         # Days since the newest unanswered mail: what matters now, not the oldest thread.
+         "미회신 최근 대기(일)": unanswered["_min_days"] if unanswered else None}
     if auto_state:  # never downgrade; never touch 후보/고객/제외
         if state in ("Target", "연락함") and mail["replied_after_send"]:
             f["상태"] = "회신함"
