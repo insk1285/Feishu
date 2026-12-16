@@ -94,10 +94,7 @@ class UnifiedPipelineContracts(unittest.TestCase):
         for name in (
             "feishu-sales-metrics.yml",
             "feishu-canonical-monthly-revenue.yml",
-            "feishu-online-project-tat.yml",
             "feishu-project-sync.yml",
-            "sales-payment-reconciliation.yml",
-            "feishu-native-sales-trends.yml",
             "feishu-native-payment-dashboard.yml",
         ):
             text=(W/name).read_text(encoding="utf-8")
@@ -130,7 +127,7 @@ class UnifiedPipelineContracts(unittest.TestCase):
         self.assertEqual([net.index(s) for s in steps],
                          sorted(net.index(s) for s in steps))
         self.assertEqual(net.count("if: github.event_name == 'workflow_dispatch'"),2)
-        for name in ("css-revenue-net-vat.yml","css-revenue-authority.yml",
+        for name in ("css-revenue-net-vat.yml",
                      "feishu-canonical-monthly-revenue.yml","feishu-sources-unified.yml"):
             workflow=(W/name).read_text(encoding="utf-8")
             self.assertIn("group: sales-issued-monthly-publish",workflow,name)

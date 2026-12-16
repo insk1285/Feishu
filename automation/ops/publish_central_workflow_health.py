@@ -29,7 +29,6 @@ WORKFLOWS=(
  ("Lead Personal Audit","Lead","lead-unsent-gap-refresh.yml",8,"Exact personal sender evidence; no emails sent"),
  ("Email Decision Sync","Mail","sfdc-email-decisions-sync.yml",4,"QQ/SFDC review-ledger parity; no user sends"),
  ("BI Mail Review Sync","Mail","bi-mail-review-sync.yml",4,"QQ mail exclusion decision audit; test and apply tracked separately"),
- ("Revenue / Parallel QA","Revenue","parallel-sales-verification.yml",12,"Read-only 4-track verification; not bank receipt"),
  ("Verified Net Revenue VAT","Revenue","css-revenue-net-vat.yml",12,"Source invoice filename + monthly gross parity; VAT-exclusive; not cash receipt"),
  ("Feishu Schema Audit","Payment","feishu-latest-four-schema.yml",4,"Raw table schema QA; failures block payment certification"),
  ("Integrity HOLD Board","Payment","integrity-hold-board.yml",12,"Runs payment/eTax, parity, quote, 3-report, mail-only and Drive freshness audits; HOLD blockers listed in Integrity HOLD tab; red only for NEW blocker or ERROR"),
@@ -40,10 +39,8 @@ WORKFLOWS=(
  ("Web Body Sync","Web","css-web-body-sync.yml",24,"Source-body caching/availability, not browser E2E"),
  ("CSS API Source Contract","Web","css-source-backed-api-contract.yml",36,"Real Sheets + local handler contract; NOT Vercel OAuth/Preview E2E"),
  ("Web Console CI","Web","css-central-operations-console-tests.yml",72,"Mock/static tests only; authenticated E2E pending"),
- ("CSS P0 Parallel","Automation","css-p0-parallel-verification.yml",18,"Eight independent execution results; none is formal acceptance"),
  ("CSS Release Policy","Release","css-vercel-build-scope-guard.yml",30,"CSS Production auto-deploy denied; Vercel Preview E2E not certified"),
  ("Operational Acceptance","Acceptance","css-operational-acceptance.yml",12,"Source readiness flags; payment and Preview RELEASE may remain BLOCK"),
- ("Payment Reconciliation","Payment","sales-payment-reconciliation.yml",24,"Derived finance QC, receipt and ownership not certified"),
  ("QQ General Mail Sync","Mail",QQ_SYNC,1.5,"Scheduled sync and independent mail audit execution only; no full UID/body completeness or auto replay"),
 
 )

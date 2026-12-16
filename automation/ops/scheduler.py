@@ -82,8 +82,6 @@ SCHEDULE = {
     "css-mail-migration-inventory.yml": ["55 2 * * *"],
     "css-october-revenue-completeness.yml": ["35 0,8 * * *"],
     "css-operational-acceptance.yml": ["10 23,3,8 * * *"],
-    "css-p0-parallel-verification.yml": ["20 0,8 * * *"],
-    "css-parallel-four-track-audit.yml": ["35 15 * * *"],
     "css-personal-invoice-receipt-audit.yml": ["50 2 * * *"],
     "css-preview-release-readonly.yml": ["30 0 * * *"],
     "css-sfdc-report-sink-parity.yml": ["55 0,4,9 * * *"],
@@ -93,7 +91,6 @@ SCHEDULE = {
     "feishu-etax-tracking-original-proof.yml": ["45 0 * * *"],
     "feishu-mail-identity-gap-audit.yml": ["21 1,13 * * *"],
     "lead-sent-dates.yml": ["45 8 * * 1-5"],
-    "parallel-sales-verification.yml": ["5 2,5,10 * * *"],
     "payment-receipt-evidence-review.yml": ["50 0 * * *"],
     "po-body-multiplicity-audit.yml": ["50 2,11 * * *"],
     "po-original-mime-review.yml": ["55 1 * * *"],
@@ -107,7 +104,6 @@ SCHEDULE = {
     # Writes Monthly Revenue Cancellation; its workflow_run chain never fires.
     "css-revenue-net-vat.yml": ["40 1,9,17 * * *"],
     "sif-po-issue-diagnosis.yml": ["45 2,11 * * *"],
-    "ckd-drive-intake.yml": ["7,37 * * * *"],
     # Notion trackers. Their workflow_run chains never fire after a scheduler-dispatched
     # run (GITHUB_TOKEN events start no new runs), so they are ticked here.
     "notion-target-mail-status.yml": ["20,50 * * * *"],
@@ -133,7 +129,6 @@ DISPATCH = {
     "feishu-sources-unified.yml": {"apply": "true"},
     "lead-sent-audit-validation.yml": {"apply_audit": "true"},
     "feishu-lead-action-delta.yml": {"apply": "true"},
-    "ckd-drive-intake.yml": {},
     "feishu-sfdc-command-queue.yml": {"mode": "pull"},
     "sfdc-three-report-email-digestion.yml": {"apply_staging": "true"},
     "feishu-quote-report-email-sync.yml": {"mode": "sync"},
