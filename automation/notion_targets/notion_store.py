@@ -239,6 +239,8 @@ SCHEMA = {
         ("마지막 발송", "date", None), ("마지막 수신", "date", None),
         ("미회신 건수", "number", None), ("미회신 최장 대기(일)", "number", None), ("미회신 최근 제목", "rich_text", None),
         ("메일 갱신 시각", "date", None),
+        # 사람이 체크: 답장 안 해도 됨. 새 메일이 오거나 미회신이 0이 되면 자동 해제 (target_logic.skip_cleared)
+        ("답장 스킵", "checkbox", None),
         # 메일 원장에서 이 주소와 AMEA 번호로 주고받은 프로젝트 (target_mail_status.py)
         ("고객 프로젝트", "relation", (T_PROJ, "고객 연락처")),
         # 메일 원장에서 이 주소와 주고받은 생산 번호(H 프로젝트·SAM) 수와 그런 메일의 첫 날짜

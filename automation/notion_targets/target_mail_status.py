@@ -102,6 +102,9 @@ def main(argv):
         if not f.get("지역") and (region := tl.region_of(f.get("기관"))):
             want["지역"] = region  # only fills blanks; a typed region is never replaced
             stats["region_filled"] += 1
+        if tl.skip_cleared(f, want):
+            want["답장 스킵"] = False
+            stats["skip_cleared"] += 1
         diff = tl.changes(f, want)
         stats[mail["status"]] += 1
         if unanswered is not None and want["미회신 건수"]:
