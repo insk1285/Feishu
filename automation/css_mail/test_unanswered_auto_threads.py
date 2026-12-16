@@ -40,6 +40,15 @@ class ThreadReplyTests(unittest.TestCase):
                    irt="<a1@uni.ac.kr>")
         self.assertEqual(len(self.run_case([out])), 1)
 
+    def test_any_colleague_reply_counts(self):
+        out = mail("INBOUND", self.t_out, "RE: 샘플 문의", "pm.kim@novogene.com", "prof@uni.ac.kr")
+        out["cc"] = "me@novogene-amea.com"
+        self.assertEqual(self.run_case([out]), [])
+
+    def test_system_sender_is_not_a_reply(self):
+        out = mail("INBOUND", self.t_out, "RE: 샘플 문의", "css@novogene-amea.com", "prof@uni.ac.kr")
+        self.assertEqual(len(self.run_case([out])), 1)
+
     def test_unrelated_thread_does_not_count(self):
         out = mail("OUTBOUND", self.t_out, "다른 제목", "me@novogene-amea.com", "prof@uni.ac.kr",
                    irt="<zzz@other>")

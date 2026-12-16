@@ -126,10 +126,24 @@ def ledger_messages(rows, delegates=()):
                "from": addresses(r["from_email"]), "rcpt": addresses(r["recipient_to"]) | addresses(r["cc"]),
                "amea": amea_numbers(r["amea_numbers"], r["subject"]),
                "orders": order_numbers(r["h_project_numbers"], r["sam_numbers"], r["subject"])}
-        if direction == "INBOUND" and msg["from"] & delegates and any(a not in delegates for a in msg["rcpt"]):
+        # A colleague's mail to a customer (delivered here via CC) is our reply too.
+        if direction == "INBOUND" and (msg["from"] & delegates or (msg["from"] and all(map(colleague, msg["from"])))) \
+                and any(not internal(a) for a in msg["rcpt"]):
             msg = dict(msg, direction="OUTBOUND")
         out.append(msg)
     return out
+
+
+INTERNAL_DOMAINS = ("@novogene.com", "@novogene-amea.com")
+SYSTEM_SENDERS = {"css@novogene-amea.com"}
+
+
+def internal(addr):
+    return addr.endswith(INTERNAL_DOMAINS)
+
+
+def colleague(addr):
+    return internal(addr) and addr not in SYSTEM_SENDERS
 
 
 class MailIndex:

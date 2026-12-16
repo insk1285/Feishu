@@ -73,6 +73,15 @@ class LedgerTests(unittest.TestCase):
             row("<d2>", "INBOUND", 4, tl.DEFAULT_DELEGATES[0], OWN, cc="kim@lab.org")], tl.DEFAULT_DELEGATES), {OWN})
         self.assertEqual(idx.status("kim@lab.org")["status"], "sent")
 
+    def test_any_colleague_reply_counts_as_ours(self):
+        idx = tl.MailIndex(tl.ledger_messages([tl.LEDGER_HEAD,
+            row("<c1>", "INBOUND", 5, "kim@lab.org", OWN),
+            row("<c2>", "INBOUND", 4, "pm.lee@novogene.com", "kim@lab.org", cc=OWN),
+            row("<c3>", "INBOUND", 5, "park@lab.org", OWN),
+            row("<c4>", "INBOUND", 4, "css@novogene-amea.com", "park@lab.org")]), {OWN})
+        self.assertEqual(idx.status("kim@lab.org")["sent_count"], 1)
+        self.assertEqual(idx.status("park@lab.org")["sent_count"], 0)  # system sender is not a reply
+
     def test_never_sent_and_delegate(self):
         self.assertEqual(self.idx.status("park@new.org")["status"], "never_sent")
         self.assertEqual(self.idx.status("choi@client.org")["sent_count"], 1)
