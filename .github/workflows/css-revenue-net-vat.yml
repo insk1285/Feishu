@@ -75,11 +75,13 @@ jobs:
       # monthly Invoice/Pending: a newly issued invoice must not remain
       # an open Statement in a stale project snapshot. Source freshness
       # guard in this script fails closed if QQ/Feishu is not current.
+      # Scheduled ticks skip the two lifecycle rebuilds: Feishu Sources Unified
+      # (8/day) and the QQ probe already run them. A manual run still does.
       - name: Refresh project lifecycle from current QQ invoices and statements
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == ''
         run: python automation/css_mail/project_lifecycle_refresh.py
       - name: Reconcile current issued Invoice lifecycle from original CSS receipts
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.scheduler_tick == ''
         run: python automation/css_mail/revenue_lifecycle_monthly.py
       - name: Publish only VAT-excluded derived Revenue tab after source parity
         run: python automation/css_mail/revenue_net_vat_publish.py
