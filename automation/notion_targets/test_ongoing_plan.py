@@ -20,8 +20,10 @@ def page(**fields):
 class SifWaitTests(unittest.TestCase):
     TODAY = op.date(2026, 12, 15)
 
-    def fields(self, prepay=None, key=KEY, **row):
-        create, = op.plan([board(key, **{"Source Key": "PROJECT:" + key, **row})], [], prepay=prepay, today=self.TODAY)[0]
+    def fields(self, prepay=None, key=KEY, po=None, **row):
+        evidence = {key: {"PO received": po}} if po else None
+        create, = op.plan([board(key, **{"Source Key": "PROJECT:" + key, **row})], [], evidence, prepay=prepay,
+                          today=self.TODAY)[0]
         return {k: create.get(k) for k in ("Prepayment", "SIF 제출", "SIF 대기")}
 
     def test_prepaid_project_waits_until_sif_submitted(self):
@@ -32,12 +34,19 @@ class SifWaitTests(unittest.TestCase):
         submitted = self.fields({KEY: "일부 사용"}, **{"Current Stage": "SIF requested", "SIF State": "SUBMITTED"})
         self.assertEqual(submitted, {"Prepayment": "일부 사용", "SIF 제출": True, "SIF 대기": None})
 
-    def test_any_project_waits_a_week_after_creation(self):
+    def test_any_project_waits_a_week_after_po_received(self):
         stage = {"Current Stage": "CSS invitation"}
-        self.assertEqual(self.fields(None, "AMEA2026120901", **stage)["SIF 대기"], None)   # 6 days
-        self.assertEqual(self.fields(None, "AMEA2026120801", **stage)["SIF 대기"], True)   # 7 days
-        self.assertEqual(self.fields(None, "AMEA2026110101", **{"Current Stage": "SIF received"})["SIF 대기"], None)
+        self.assertEqual(self.fields(None, "AMEA2026110101", **stage)["SIF 대기"], None)    # no PO: never waits
+        self.assertEqual(self.fields(None, "AMEA2026110101", po="2026-12-09", **stage)["SIF 대기"], None)  # 6 days
+        self.assertEqual(self.fields(None, "AMEA2026110101", po="2026-12-08", **stage)["SIF 대기"], True)  # 7 days
+        self.assertEqual(self.fields(None, "AMEA2026110101", po="2026-11-01",
+                                     **{"Current Stage": "SIF received"})["SIF 대기"], None)
         self.assertEqual(op.created_on("AMEA2026133101"), None)
+
+    def test_po_date_already_in_notion_counts(self):
+        old = page(**{"PO received": "2026-12-01", "SIF 대기": False})
+        _, updates, _ = op.plan([board(**{"Current Stage": "CSS invitation"})], [old], today=self.TODAY)
+        self.assertIs(updates[0][1]["SIF 대기"], True)
 
     def test_labels_from_board_flag_and_drawn_prepayments(self):
         self.assertEqual(self.fields(None, **{"Current Stage": "SIF requested", "Prepayment": "YES"})["SIF 대기"], True)
