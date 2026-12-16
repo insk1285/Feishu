@@ -246,5 +246,22 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("SKIPPED", out.getvalue())
 
 
+class SkipTests(unittest.TestCase):
+    T = 1_800_000_000_000
+
+    def test_skip_stays_until_new_mail(self):
+        cur = {"답장 스킵": True, "마지막 수신": self.T + 30_000}
+        self.assertFalse(tl.skip_cleared(cur, {"마지막 수신": self.T, "미회신 건수": 2}))  # same minute
+        self.assertTrue(tl.skip_cleared(cur, {"마지막 수신": self.T + 120_000, "미회신 건수": 2}))
+
+    def test_skip_ends_when_nothing_unanswered(self):
+        cur = {"답장 스킵": True, "마지막 수신": self.T}
+        self.assertTrue(tl.skip_cleared(cur, {"마지막 수신": self.T, "미회신 건수": 0}))
+        self.assertFalse(tl.skip_cleared(cur, {"마지막 수신": self.T}))  # unanswered tab unreadable
+
+    def test_unchecked_is_left_alone(self):
+        self.assertFalse(tl.skip_cleared({"마지막 수신": self.T}, {"마지막 수신": self.T + 999_999, "미회신 건수": 0}))
+
+
 if __name__ == "__main__":
     unittest.main()

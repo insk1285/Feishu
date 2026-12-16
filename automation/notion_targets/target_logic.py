@@ -286,6 +286,17 @@ def _same(a, b, key):
     return (a or "") == (b or "")
 
 
+def skip_cleared(current, desired):
+    """'답장 스킵' (a person's 'no reply needed') ends when the contact writes again
+    or nothing is left unanswered."""
+    if current.get("답장 스킵") is not True:
+        return False
+    old, new = current.get("마지막 수신"), desired.get("마지막 수신")
+    if new and (new // 60000) > ((old or 0) // 60000):
+        return True
+    return "미회신 건수" in desired and not desired["미회신 건수"]
+
+
 def changes(current, desired):
     """Only the fields that differ (so unchanged rows cost no Notion API call)."""
     return {k: v for k, v in desired.items() if not _same(current.get(k), v, k)}
