@@ -37,9 +37,7 @@ WORKFLOWS=(
  ("Feishu Recovery Watchdog","Automation","css-recurring-sources-watchdog.yml",6,"ACTIVE 3h check plus independent workflow_run; completed tests alone do not prove monitor/dispatch or source parity"),
  ("CSS Original/Mirror Audit","Audit","css-live-freshness-evidence.yml",8,"ACTIVE scheduled 4/day; snapshot mismatches remain HOLD, green job is not business acceptance"),
  ("Web Body Sync","Web","css-web-body-sync.yml",24,"Source-body caching/availability, not browser E2E"),
- ("CSS API Source Contract","Web","css-source-backed-api-contract.yml",36,"Real Sheets + local handler contract; NOT Vercel OAuth/Preview E2E"),
  ("Web Console CI","Web","css-central-operations-console-tests.yml",72,"Mock/static tests only; authenticated E2E pending"),
- ("CSS Release Policy","Release","css-vercel-build-scope-guard.yml",30,"CSS Production auto-deploy denied; Vercel Preview E2E not certified"),
  ("Operational Acceptance","Acceptance","css-operational-acceptance.yml",12,"Source readiness flags; payment and Preview RELEASE may remain BLOCK"),
  ("QQ General Mail Sync","Mail",QQ_SYNC,1.5,"Scheduled sync and independent mail audit execution only; no full UID/body completeness or auto replay"),
 
