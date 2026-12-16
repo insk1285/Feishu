@@ -123,9 +123,11 @@ def candidates(messages, exclusions, senders, rules=None, sender_rules=None):
         r["_at"]=when(r.get("received_at"))
         r["_sub"]=norm_subject(r.get("subject"))
         (inbound if direction=="INBOUND" else outbound).append(r)
-        # Delegates' customer-directed messages may be delivered to this inbox
-        # via CC. Treat them as reply evidence, never as customer enquiries.
-        if direction=="INBOUND" and addresses(r.get("from_email")) & delegates:
+        # Colleagues' (delegates' or any other Novogene sender's) customer-directed
+        # messages may be delivered to this inbox via CC. Treat them as reply
+        # evidence, never as customer enquiries.
+        sender=addresses(r.get("from_email"))
+        if direction=="INBOUND" and (sender & delegates or (sender and all(internal_address(a) and a not in system_senders for a in sender))):
             recipients=addresses(r.get("recipient_to")) | addresses(r.get("cc"))
             if any(not internal_address(addr) for addr in recipients):
                 outbound.append(r)
