@@ -26,11 +26,16 @@ SJ = re.compile(r"(J\d{3})-(X\d+SC\d+-Z\d+)",re.I)
 REPLY = re.compile(r"^\s*(?:re|fw|fwd|회신|답장|전달)\s*[:：]",re.I)
 CSS_FROM = "css@novogene-amea.com"
 VALID_INVOICES = {"FILENAME_PARSED","VERIFIED_LEGACY_FILENAME","EXISTS_IN_LEGACY"}
-# Owner-confirmed AMEA for a Statement whose notice subject drops the
-# sub-project suffix that the Tax Invoice filename carries.
-CONFIRMED_AMEA = {
-    "J002-X209SC26102743-Z01": "AMEA2026092878-01",  # confirmed 2026-12-16
-}
+AMEA_ID = re.compile(r"AMEA\d{7,}(?:-\d{1,3})?", re.I)
+
+
+def same_project(a, b):
+    """AMEA2026092878-01 is a sub of AMEA2026092878: they match. Two
+    different subs (-01 vs -02) or different bases do not."""
+    a, b = a.strip().upper(), b.strip().upper()
+    if a == b: return True
+    base = lambda v: re.sub(r"-\d{1,3}$", "", v)
+    return base(a) == base(b) and (a == base(a) or b == base(b))
 
 def cell(r, i):
     return str(r[i]) if i < len(r) and r[i] is not None else ""
@@ -145,12 +150,16 @@ def sync_verified_pending(session, statement_rows, invoice_rows, cancelled=()):
     for key, (row_number, old) in existing.items():
         if key not in invoices: continue
         matches = list(invoices[key].values())
-        expected = CONFIRMED_AMEA.get(key, cell(old, 0)).upper()
-        if any(amea and amea.upper() != expected for _, _, _, amea in matches):
-            raise RuntimeError("Invoice AMEA mismatch: " + key)
-        if cell(old, 0).upper() != expected:
+        expected = cell(old, 0).strip().upper()
+        for _, _, _, amea in matches:
+            if not amea: continue
+            if not same_project(amea, expected):
+                raise RuntimeError("Invoice AMEA mismatch: " + key)
+            if len(amea.strip()) > len(expected):
+                expected = amea.strip().upper()  # the invoice names the sub
+        if cell(old, 0).strip().upper() != expected:
             put(session, DST, ledger_tab, "A" + str(row_number), [[expected]], "RAW")
-            print("STATEMENT_AMEA_CONFIRMED " + key, flush=True)
+            print("STATEMENT_AMEA_SUB " + key, flush=True)
         amount_total = sum(amt for _, amt, _, _ in matches)
         old_amount = cell(old, 5)
         try: old_amount = int(old_amount) if old_amount else None
@@ -212,7 +221,7 @@ def sync_verified_pending(session, statement_rows, invoice_rows, cancelled=()):
         except ValueError: continue
         if amount <= 0: continue
         subject = cell(r, 10)
-        amea = re.search(r"AMEA\d{7,}", subject, re.I)
+        amea = AMEA_ID.search(subject)
         contract = re.search(r"H\d+SC\d+", subject, re.I)
         x = cell(r, 1)
         if not amea or not contract or not x or key != cell(r, 2).upper() + "-" + x.upper():
@@ -221,7 +230,7 @@ def sync_verified_pending(session, statement_rows, invoice_rows, cancelled=()):
                   + cell(r, 7) + "; AMOUNT_VERIFIED " + cell(r, 9))
         if key in existing:
             row_num, old = existing[key]
-            if cell(old, 0).upper() != amea.group(0).upper() or cell(old, 2).upper() != x.upper():
+            if not same_project(cell(old, 0), amea.group(0)) or cell(old, 2).upper() != x.upper():
                 raise RuntimeError("Pending ledger identity conflict: " + key)
             if cell(old, 7) or cell(old, 8): continue
             if cell(old, 5) and int(float(cell(old, 5))) != amount:
