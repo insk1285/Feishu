@@ -53,7 +53,8 @@ def build(cands, ongoing, now):
     others = [r for r in reply if r["fields"].get("상태") != "고객"]
     shown = {r["record_id"] for r in reply}
     waiting = sorted((r for r in live if (r["fields"].get("미회신 건수") or 0) > 0 and r["record_id"] not in shown),
-                     key=lambda r: -(r["fields"].get("미회신 최장 대기(일)") or 0))
+                     key=lambda r: (r["fields"].get("미회신 최근 대기(일)") is None,
+                                    r["fields"].get("미회신 최근 대기(일)") or 0))
     stale = sorted((r for r in live if r["fields"].get("우선순위") in ("A+", "A")
                     and (_days(now_ms, r["fields"].get("마지막 발송")) or 0) > STALE_DAYS),
                    key=lambda r: _ms(r["fields"].get("마지막 발송")) or 0)
@@ -75,7 +76,7 @@ def build(cands, ongoing, now):
          [line(r, recv(r)) for r in customers]),
         ("답장 필요", "후보가 마지막으로 보낸 메일에 아직 답하지 않았습니다.", [line(r, recv(r)) for r in others]),
         ("미회신 메일", "Unanswered Emails Auto에 남아 있는 메일입니다.",
-         [line(r, f"{r['fields'].get('미회신 건수')}건, 최장 {r['fields'].get('미회신 최장 대기(일)')}일") for r in waiting]),
+         [line(r, f"최근 미회신 {r['fields'].get('미회신 최근 대기(일)')}일 전: {r['fields'].get('미회신 최근 제목') or ''}") for r in waiting]),
         (f"Priority A · 연락 {STALE_DAYS}일 넘음", "다시 연락할 때가 된 주요 후보입니다.",
          [line(r, f"마지막 발송 {_days(now_ms, r['fields'].get('마지막 발송'))}일 전") for r in stale]),
         (f"최근 {PO_DAYS}일 PO", "On-going Projects에 새로 PO가 들어온 프로젝트입니다.", [po_line(r) for r in po]),

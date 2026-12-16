@@ -238,6 +238,7 @@ SCHEMA = {
         ("보낸 횟수", "number", None), ("받은 횟수", "number", None),
         ("마지막 발송", "date", None), ("마지막 수신", "date", None),
         ("미회신 건수", "number", None), ("미회신 최장 대기(일)", "number", None), ("미회신 최근 제목", "rich_text", None),
+        ("미회신 최근 대기(일)", "number", None),
         ("메일 갱신 시각", "date", None),
         # 사람이 체크: 답장 안 해도 됨. 새 메일이 오거나 미회신이 0이 되면 자동 해제 (target_logic.skip_cleared)
         ("답장 스킵", "checkbox", None),

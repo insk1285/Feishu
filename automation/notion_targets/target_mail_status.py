@@ -88,7 +88,7 @@ def main(argv):
         mail = index.status(target)
         want = tl.desired_fields(state, mail, unanswered.get(target) if unanswered is not None else None, auto_state)
         if unanswered is None:
-            for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목"):
+            for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목", "미회신 최근 대기(일)"):
                 want.pop(k)
         found = customers.projects(target, project_ids) if not target.startswith("@") else set()
         orders = customers.order_summary(target) if not target.startswith("@") else (0, None)
