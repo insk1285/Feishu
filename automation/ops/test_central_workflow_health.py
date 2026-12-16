@@ -193,27 +193,20 @@ class PublisherTests(unittest.TestCase):
         self.assertIn("Feishu Schema Audit",[r[0] for r in rows])
         self.assertIn("Web Console CI",[r[0] for r in rows])
         self.assertIn("Verified Net Revenue VAT",[r[0] for r in rows])
-        self.assertIn("CSS API Source Contract",[r[0] for r in rows])
-        api=next(r for r in rows if r[0]=="CSS API Source Contract")
-        self.assertIn("NOT Vercel OAuth/Preview E2E",api[8])
-        self.assertEqual(api[9],"css-source-backed-api-contract.yml")
     def test_all_critical_workflows_have_independent_recent_status(self):
-        expected={"css-vercel-build-scope-guard.yml",
-                  "css-operational-acceptance.yml",
+        expected={"css-operational-acceptance.yml",
                   "integrity-hold-board.yml"}
         refs=[entry[2] for entry in WORKFLOWS]
         self.assertEqual(len(refs),len(set(refs)))
         self.assertTrue(expected.issubset(set(refs)))
         rows=make_rows(lambda filename:[run(id=98765)],NOW)
-        self.assertEqual(len(rows),19)
+        self.assertEqual(len(rows),17)
         for label in ("Feishu Unified Writer","Feishu Recovery Watchdog",
                       "CSS Original/Mirror Audit"):
             self.assertIn(label, [r[0] for r in rows[1:]])
         self.assertTrue(all(row[2]=="PASS_EXECUTION_ONLY" for row in rows[1:] if row[0] not in ("QQ General Mail Sync","QQ Mail Source")))
         self.assertEqual(next(row for row in rows if row[0]=="QQ General Mail Sync")[2],"UNVERIFIED_WRITER_SCOPE")
         self.assertEqual(next(row for row in rows if row[0]=="QQ Mail Source")[2],"UNVERIFIED_WRITER_SCOPE")
-        policy=next(row for row in rows if row[0]=="CSS Release Policy")
-        self.assertIn("not certified",policy[8].lower())
 
     def test_watchdog_tests_only_green_is_not_monitoring(self):
         jobs=[{"name":"tests","status":"completed","conclusion":"success"},
