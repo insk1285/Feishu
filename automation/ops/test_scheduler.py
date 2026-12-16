@@ -177,7 +177,7 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("workflows/scheduler.yml/dispatches", rearm)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
         budget = scheduler.MAX_DISPATCH_PER_RUN * scheduler.DISPATCH_SPACING_SECONDS
-        self.assertLess(budget, 6 * 60)
+        self.assertLess(budget, 8 * 60)  # inside the 10-minute dispatch job
 
 
 if __name__ == "__main__":

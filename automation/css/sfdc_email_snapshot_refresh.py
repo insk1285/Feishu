@@ -9,6 +9,7 @@ import os
 import json
 import base64
 import sys
+import time
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -68,8 +69,19 @@ def main():
         cache_discovery=False).spreadsheets().values()
 
     def read(book, tab, area):
-        return api.get(spreadsheetId=book, range="'"+tab+"'!"+area,
-                       valueRenderOption="FORMATTED_VALUE").execute().get("values", [])
+        # Shared Sheets quota returns 429 in bursts; wait it out (reads only).
+        for attempt in range(6):
+            try:
+                return api.get(spreadsheetId=book, range="'"+tab+"'!"+area,
+                               valueRenderOption="FORMATTED_VALUE").execute().get("values", [])
+            except Exception as exc:  # googleapiclient HttpError carries resp.status
+                status = getattr(getattr(exc, "resp", None), "status", 0)
+                if status not in (429, 500, 502, 503, 504) or attempt == 5:
+                    raise
+                delay = min(60, 2 ** (attempt + 2))
+                print("SHEETS_READ_RETRY status=" + str(status) + " attempt=" + str(attempt + 1)
+                      + " delay_seconds=" + str(delay), flush=True)
+                time.sleep(delay)
 
     dry = os.getenv("DRY_RUN", "true").lower() != "false"
     for attempt in range(1, MAX_ATTEMPTS + 1):

@@ -25,7 +25,7 @@ UTC = dt.timezone.utc
 MAX_DISPATCH_PER_RUN = 15  # catch-up after an outage is spread over runs
 # Space dispatches so the Sheets/Feishu readers they start do not hit the
 # per-minute Google Sheets read quota (HTTP 429) together. 15 x 12s = 3 min.
-DISPATCH_SPACING_SECONDS = 12
+DISPATCH_SPACING_SECONDS = 30  # spread Sheets readers; all share one service account quota
 LOOKBACK_DAYS = 8
 
 # workflow file -> cron expressions (UTC), in priority order:
