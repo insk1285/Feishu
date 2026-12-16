@@ -46,7 +46,8 @@ LANES = {ACTIVE: "진행 중", PAYMENT: "결제 확인", ARCHIVE: "보관"}
 # another quote's prepayment, or a board prepayment flag outside my Prepayments table.
 PREPAY_LABELS = ("미입금", "미사용", "일부 사용", "사용 완료", "취소", "선결제 차감", "선결제")
 # A project waits ('SIF 대기', hidden) until its SIF is submitted: a prepaid one right
-# away (paid at creation, samples often late), any other one from a week after creation.
+# away (paid at creation, samples often late), any other one from a week after its PO
+# was received. Without a PO received date it does not wait.
 PREPAY_WAITING = {"미입금", "미사용", "일부 사용", "사용 완료", "선결제"}
 SIF_GRACE_DAYS = 7
 WAIT = "SIF 대기"
@@ -172,11 +173,18 @@ def created_on(key):
         return None
 
 
-def prepayment_fields(row, key, lane, prepay, today):
+def _day(value):
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def prepayment_fields(row, key, lane, prepay, today, po_received=None):
     label = (prepay or {}).get(key) or ("선결제" if _cell(row, "Prepayment").upper() == "YES" else None)
     submitted = sif_submitted(row, lane)
-    made = created_on(key)
-    late = bool(made and (today - made).days >= SIF_GRACE_DAYS)
+    po = _day(po_received)
+    late = bool(po and (today - po).days >= SIF_GRACE_DAYS)
     return {"Prepayment": label, SUBMITTED: submitted,
             WAIT: bool(not submitted and (label in PREPAY_WAITING or late))}
 
@@ -250,7 +258,8 @@ def plan(board_rows, notion_rows, evidence=None, prepay=None, today=None):
                 if facts.get(name) is True and old.get(name) is not True:
                     changes[name] = True
         # Machine-owned: recomputed on every run.
-        for name, value in prepayment_fields(row, key, lane, prepay, today or _today()).items():
+        po_received = changes.get("PO received") or old.get("PO received")
+        for name, value in prepayment_fields(row, key, lane, prepay, today or _today(), po_received).items():
             if (old.get(name) or None) != (value or None):
                 changes[name] = value
         previous = text_of(old.get("진행 상황"))
