@@ -26,6 +26,11 @@ SJ = re.compile(r"(J\d{3})-(X\d+SC\d+-Z\d+)",re.I)
 REPLY = re.compile(r"^\s*(?:re|fw|fwd|회신|답장|전달)\s*[:：]",re.I)
 CSS_FROM = "css@novogene-amea.com"
 VALID_INVOICES = {"FILENAME_PARSED","VERIFIED_LEGACY_FILENAME","EXISTS_IN_LEGACY"}
+# Owner-confirmed AMEA for a Statement whose notice subject drops the
+# sub-project suffix that the Tax Invoice filename carries.
+CONFIRMED_AMEA = {
+    "J002-X209SC26102743-Z01": "AMEA2026092878-01",  # confirmed 2026-12-16
+}
 
 def cell(r, i):
     return str(r[i]) if i < len(r) and r[i] is not None else ""
@@ -140,8 +145,12 @@ def sync_verified_pending(session, statement_rows, invoice_rows, cancelled=()):
     for key, (row_number, old) in existing.items():
         if key not in invoices: continue
         matches = list(invoices[key].values())
-        if any(amea and amea.upper() != cell(old, 0).upper() for _, _, _, amea in matches):
+        expected = CONFIRMED_AMEA.get(key, cell(old, 0)).upper()
+        if any(amea and amea.upper() != expected for _, _, _, amea in matches):
             raise RuntimeError("Invoice AMEA mismatch: " + key)
+        if cell(old, 0).upper() != expected:
+            put(session, DST, ledger_tab, "A" + str(row_number), [[expected]], "RAW")
+            print("STATEMENT_AMEA_CONFIRMED " + key, flush=True)
         amount_total = sum(amt for _, amt, _, _ in matches)
         old_amount = cell(old, 5)
         try: old_amount = int(old_amount) if old_amount else None

@@ -439,6 +439,20 @@ class StatementLedgerTransitionTests(unittest.TestCase):
         self.assertEqual(row[5],"INVOICE_ONLY_NO_ADDITIONAL_REVENUE")
         self.assertFalse(any(coord=="F2" for coord,_ in updates))
 
+    def test_confirmed_amea_suffix_corrects_ledger(self):
+        self.key = "J002-X209SC26102743-Z01"
+        self.current = list(self.current); self.current[14] = self.key
+        self.current[0] = "AMEA2026092878"; self.amea = "AMEA2026092878-01"
+        updates = self.calls([self.invoice("209126001100",22704000)])
+        self.assertIn(("A2",[["AMEA2026092878-01"]]),updates)
+        row = next(values[0] for coord,values in updates if coord=="G2")
+        self.assertEqual(row[0],"STATEMENT_INVOICED")
+
+    def test_unconfirmed_amea_mismatch_still_blocks(self):
+        self.current = list(self.current); self.current[0] = "AMEA2026000000"
+        with self.assertRaises(RuntimeError):
+            self.calls([self.invoice("209126001100",22704000)])
+
     def test_two_tax_invoices_are_sum_matched_once(self):
         updates = self.calls([self.invoice("209126001100",12000000),
                               self.invoice("209126001101",10704000)])
