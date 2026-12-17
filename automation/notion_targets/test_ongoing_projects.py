@@ -68,8 +68,12 @@ class TrackerTests(unittest.TestCase):
         self.enterContext(redirect_stdout(self.log))
 
     def test_group_order(self):
-        self.assertEqual(set(op.DISPLAY), set(op.STATUSES))
-        self.assertEqual(op.DISPLAY[2:6], ("SIF Requested", "SIF Received", "SIF Approved", "Sample Sent"))
+        self.assertEqual(set(op.DISPLAY), set(op.STATUSES) | {"Hold"})
+        self.assertEqual(op.DISPLAY[1:5], ("SIF Requested", "SIF Received", "SIF Approved", "PO received"))
+        names = ["Hold ", "PO received", "Other", "Payment Completed", "SIF Approved", "Extra"]
+        options = [{"name": name} for name in names]
+        self.assertEqual([x["name"] for x in sorted(options, key=op.status_rank)],
+                         ["SIF Approved", "PO received", "Other", "Extra", "Hold ", "Payment Completed"])
         props = {"진행 상태": {"id": "status"}, op.ORDER_FIELD: {"type": "formula", "id": "x%3Ay"}}
         group = op.restore_group({"type": "formula", "property_id": "x:y", "hide_empty_groups": False}, props)
         self.assertEqual(group, {"type": "select", "property_id": "status",
