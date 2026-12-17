@@ -76,7 +76,7 @@ class TrackerTests(unittest.TestCase):
         db, = n.api.dbs.values()
         self.assertEqual((db["title"], len(db["props"])), ("1. On-going Projects", 18))
         props = db["props"]
-        self.assertEqual(len(props["진행 상태"]["select"]["options"]), 7)
+        self.assertEqual(len(props["진행 상태"]["select"]["options"]), 10)
         self.assertEqual(len(props["Service"]["select"]["options"]), 22)
         table, waiting, approved, cal = sorted(n.api.views.values(), key=lambda v: ("표", "SIF 대기", "SIF Approved", "캘린더").index(v["name"]))
         self.assertEqual(table["filter"], {"property": "SIF 대기", "checkbox": {"equals": False}})

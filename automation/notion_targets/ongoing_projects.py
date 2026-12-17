@@ -27,7 +27,7 @@ PREPAY_TITLE = "2. Prepayments"
 PREPAY_RANK = ("미입금", "미사용", "일부 사용", "사용 완료", "취소")
 QUICK = ("시작", "소속 기관", "PO received", "Service", "진행 상태", "Forecast")
 OPTIONS = {
-    "진행 상태": (STATUSES, "yellow brown default blue green red orange"),
+    "진행 상태": (STATUSES, "yellow gray brown purple green default blue green red orange"),
     "Service": (SERVICES, "blue red default pink purple yellow orange green gray brown "
                           "yellow red yellow pink default pink orange brown orange red purple gray"),
     "Prepayment": (PREPAY_LABELS, "red gray yellow green default blue purple"),
@@ -307,6 +307,17 @@ def sync(notion, board, apply=False, evidence=None, prepay=None):
         print(f"ONGOING_READBACK missing={missing} different={different} pending={len(add) + len(edit)}")
     else:
         raise N.StoreError("readback mismatch")
+    before = {r["record_id"]: r["fields"].get("진행 상태") for r in rows}
+    groups = [f.get("진행 상태") for f in index.values()]
+    moved = sum(before.get(rid) == "Quot Issued" and f.get("진행 상태") != "Quot Issued"
+                for rid, f in index.items())
+    remaining = sum(f.get("진행 상태") == "Quot Issued" and
+                    bool(re.search(r"·\s*SIF (requested|received|approved)\b",
+                                   str(f.get("진행 상황") or "").split("\n")[0], re.I))
+                    for f in index.values())
+    print(f"ONGOING_GROUPS moved_from_quote={moved} quote={groups.count('Quot Issued')} "
+          f"requested={groups.count('SIF Requested')} received={groups.count('SIF Received')} "
+          f"approved={groups.count('SIF Approved')} sif_in_quote={remaining}")
     print(f"ONGOING_READBACK rows={len(after)} verified={len(expected)} pending=0",
           " ".join(f"{label}={sum(bool(row.get(field)) for row in index.values())}"
                    for label, field in (("sync", "Sync"), ("progress", "진행 상황"),
