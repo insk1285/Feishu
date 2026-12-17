@@ -255,7 +255,7 @@ SCHEMA = {
         # Feishu Project Progress Board 에서 가져오는 열 (feishu_projects.py)
         ("AMEA", "rich_text", None), ("기관", "rich_text", None), ("고객", "rich_text", None),
         ("서비스 상세", "rich_text", None), ("진행 단계", "rich_text", None), ("진행률", "number", None),
-        ("Feishu 갱신 시각", "date", None),
+        ("SIF Approved", "checkbox", None), ("Feishu 갱신 시각", "date", None),
     ],
     T_EVID: [
         ("요약", "title", None),
@@ -297,6 +297,8 @@ VIEWS = {
         ("아직 안 보낸 Target", {"and": [{"property": "메일 상태", "select": {"equals": MAIL_STATUS["never_sent"]}},
                                      _state_in(ACTIVE_STATES)]},
          [{"property": "발견일", "direction": "ascending"}]),
+        ("최초 문의", {"property": "메일 상태", "select": {"equals": MAIL_STATUS["first_inquiry"]}},
+         [{"property": "마지막 수신", "direction": "descending"}]),
         ("답장 필요", {"property": "메일 상태", "select": {"equals": MAIL_STATUS["reply_needed"]}},
          [{"property": "마지막 수신", "direction": "descending"}]),
         ("미회신 있음", {"property": "미회신 건수", "number": {"greater_than": 0}},
@@ -313,6 +315,9 @@ VIEWS = {
          [{"property": "마지막 발송", "direction": "descending"}]),
     ],
     T_PROJ: [
+        ("SIF Approved", {"property": "SIF Approved", "checkbox": {"equals": True}},
+         [{"property": "Feishu 갱신 시각", "direction": "descending"}]),
+    ] + [
         (f"{svc} 프로젝트", {"property": "서비스", "multi_select": {"contains": svc}},
          [{"property": "Feishu 갱신 시각", "direction": "descending"}]) for svc in ("Olink", "NGS", "LC-MS")
     ],
