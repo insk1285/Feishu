@@ -92,6 +92,7 @@ def main(argv):
     auto_state = os.environ.get("NOTION_TARGET_AUTO_STATE", "true").strip().lower() != "false"
     now = tl.to_ms(dt.datetime.now(dt.timezone.utc))
     updates, stats, moves = [], collections.Counter(), collections.Counter()
+    tracked, inquiries = set(), set()
     for rec in notion.records(T_CAND):
         f = rec.get("fields") or {}
         target = tl.normalize_target(f.get("이메일"))
@@ -99,7 +100,10 @@ def main(argv):
         if not target or state == "제외":
             stats["skipped"] += 1
             continue
+        tracked.add(target)
         mail = index.status(target)
+        if mail["status"] == "first_inquiry":
+            inquiries.add(rec["record_id"])
         want = tl.desired_fields(state, mail, unanswered.get(target) if unanswered is not None else None, auto_state)
         if unanswered is None:
             for k in ("미회신 건수", "미회신 최장 대기(일)", "미회신 최근 제목", "미회신 최근 대기(일)"):
@@ -128,8 +132,18 @@ def main(argv):
         if diff:
             diff["메일 갱신 시각"] = now
             updates.append((rec["record_id"], diff))
+    if unanswered_rows is not None:
+        # Count each source row once even when an address and domain both match.
+        matched = sum(not tracked.isdisjoint(tl.unanswered_index([r])) for r in unanswered_rows)
+        print(f"NOTION_MAIL_COVERAGE source={len(unanswered_rows)} matched={matched} unmatched={len(unanswered_rows)-matched}")
     if not dry:
         notion.update(T_CAND, updates)
+        if stats["first_inquiry"]:
+            actual = {r["record_id"] for r in notion.records(T_CAND)
+                      if r["fields"].get("메일 상태") == tl.MAIL_STATUS["first_inquiry"]}
+            if not inquiries.issubset(actual):
+                raise StoreError("first inquiry verification failed")
+            print(f"FIRST_INQUIRY_VERIFIED rows={len(inquiries)}")
     if readback_error:
         raise readback_error
     print("NOTION_TARGET_STATUS_" + ("DRY_RUN" if dry else "PASS"),

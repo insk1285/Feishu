@@ -8,7 +8,7 @@ import re
 from email.utils import getaddresses
 
 KST = dt.timezone(dt.timedelta(hours=9))  # same default as css_mail/incremental_sync.py
-MAIL_STATUS = {"never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요",
+MAIL_STATUS = {"first_inquiry": "최초 문의", "never_sent": "보낸 적 없음", "sent": "보낸 적 있음", "reply_needed": "답장 필요",
                "stale_received": "오래된 수신"}
 # Their last mail is only a reply to do within this window (same as unanswered_auto's
 # action_unanswered_max_age_days). Older ones are usually closing "thank you" mails.
@@ -170,7 +170,7 @@ class MailIndex:
         last_sent, last_recv = (sent[-1] if sent else None), (recv[-1] if recv else None)
         now = now or dt.datetime.now(dt.timezone.utc)
         if not sent:
-            status = "never_sent"
+            status = "first_inquiry" if recv else "never_sent"
         elif last_recv and last_recv > last_sent:
             recent = now - last_recv <= dt.timedelta(days=REPLY_WINDOW_DAYS)
             status = "reply_needed" if recent else "stale_received"

@@ -185,7 +185,10 @@ def prepayment_fields(row, key, lane, prepay, today, po_received=None):
     submitted = sif_submitted(row, lane)
     po = _day(po_received)
     late = bool(po and (today - po).days >= SIF_GRACE_DAYS)
-    return {"Prepayment": label, SUBMITTED: submitted,
+    # Submission and later lab milestones alone do not attest approval.
+    approved = lane == ACTIVE and (_cell(row, "SIF State").upper() == "APPROVED"
+                                   or _stage_key(_cell(row, "Current Stage")) == "sif approved")
+    return {"Prepayment": label, SUBMITTED: submitted, "SIF Approved": approved,
             WAIT: bool(not submitted and (label in PREPAY_WAITING or late))}
 
 
