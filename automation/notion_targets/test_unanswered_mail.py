@@ -79,16 +79,14 @@ class PlanTests(unittest.TestCase):
 
     def test_body_cells(self):
         ids = [["Mail UID"], ["inbox:1"], [], ["inbox:2"], ["inbox:1"], ["sent:7"], ["inbox:8"]]
-        states = [["Classification"], ["WEB_REVIEW_CACHE"], [], ["WEB_REVIEW_CACHE"],
-                  ["WEB_REVIEW_CACHE"], ["WEB_REVIEW_CACHE"], ["BODY_EMPTY_MIME"]]
-        self.assertEqual(um.body_cells(ids, states), {"inbox:1": "", "inbox:2": "J4", "inbox:8": ""})
+        self.assertEqual(um.body_cells(ids), {"inbox:1": "", "inbox:2": "D4", "inbox:8": "D7"})
         with self.assertRaises(um.N.StoreError):
-            um.body_cells([], states)
+            um.body_cells([])
         row = sheet("inbox:2")
         old = dict(um.convert(row, TODAY), **{"답장 스킵": True, "회신 예정": True})
-        row["_body_cell"] = "J4"
+        row["_body_cell"] = "D4"
         self.assertEqual(um.plan([row], [{"record_id":"x", "fields":old}], TODAY),
-                         ([], [("x", {"원문 위치":"J4"})], []))
+                         ([], [("x", {"원문 위치":"D4"})], []))
 
     def test_idempotent(self):
         rows = [sheet("inbox:1")]

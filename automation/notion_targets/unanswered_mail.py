@@ -31,20 +31,14 @@ OWNER = {"답장 스킵": {"checkbox": {}}, "수신": {"formula": {"expression":
 _DISPLAY = re.compile(r"(\d{1,2})/(\d{1,2})\D+(\d{1,2}):(\d{2})")
 
 
-def body_cells(ids, states):
-    """Only map unambiguous inbox UIDs. No body or external URL enters Notion."""
-    if ids[:1] != [["Mail UID"]] or states[:1] != [["Classification"]]:
-        raise N.StoreError("unexpected body cache schema")
+def body_cells(ids):
+    if ids[:1] != [["Mail UID"]]:
+        raise N.StoreError("unexpected preview schema")
     cells = {}
-    for i, row in enumerate(ids[1:], 1):
+    for i, row in enumerate(ids[1:], 2):
         uid = str(row[0]).lower() if row else ""
-        if not re.fullmatch(r"inbox:[0-9]+", uid):
-            continue
-        state = states[i][0] if i < len(states) and states[i] else ""
-        if uid in cells or state not in ("WEB_REVIEW_CACHE", "QQ_IMAP_UID_VERIFIED"):
-            cells[uid] = ""
-        else:
-            cells[uid] = f"J{i + 1}"
+        if re.fullmatch(r"inbox:[0-9]+", uid):
+            cells[uid] = "" if uid in cells else f"D{i}"
     return cells
 
 
@@ -53,14 +47,14 @@ def attach_body_cells(session, src, rows):
     sheet = "1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI"
     url = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet
     meta = src.api(session, "GET", url + "?fields=sheets.properties(sheetId,title)")
-    if not any(t["properties"].get("sheetId") == 2036102690 and
-               t["properties"].get("title") == "CSS Mail Inbox Raw" for t in meta["sheets"]):
+    if not any(t["properties"].get("sheetId") == 126171000 and
+               t["properties"].get("title") == "미회신 메일 보기" for t in meta["sheets"]):
         raise N.StoreError("mail cache tab mismatch")
-    query = urlencode([("ranges", "'CSS Mail Inbox Raw'!" + span) for span in ("A:A", "V:V", "J1")])
+    query = urlencode([("ranges", "'미회신 메일 보기'!" + span) for span in ("E:E", "D1")])
     ranges = src.api(session, "GET", url + "/values:batchGet?" + query)["valueRanges"]
-    if ranges[-1].get("values") != [["Body Text"]]:
+    if ranges[-1].get("values") != [["메일 본문  ·  최대 1,000자"]]:
         raise N.StoreError("mail body column changed")
-    cells = body_cells(*(r["values"] for r in ranges[:-1]))
+    cells = body_cells(ranges[0]["values"])
     for row in rows:
         row["_body_cell"] = cells.get(str(row.get("uid", "")).strip().lower(), "")
     print(f"MAIL_BODY_LINKS linked={sum(bool(r['_body_cell']) for r in rows)} total={len(rows)}")
