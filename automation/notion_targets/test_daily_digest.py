@@ -41,6 +41,13 @@ class FakePages:
 
 
 class DigestTests(unittest.TestCase):
+    def test_skip_only_suppresses_reply_sections(self):
+        rows = [cand("x", **{"답장 스킵": True, "메일 상태": "답장 필요", "미회신 건수": 2}),
+                cand("y", **{"답장 스킵": True, "미회신 건수": 1})]
+        self.assertEqual([s[3] for s in d.build(rows, [], NOW)[:3]], [0, 0, 0])
+        rows[0]["fields"]["답장 스킵"] = False
+        self.assertEqual(d.build(rows, [], NOW)[1][3], 1)
+
     def test_sections(self):
         cands = [
             cand("c1", 상태="고객", **{"메일 상태": "답장 필요", "마지막 수신": MS - 2 * DAY}),

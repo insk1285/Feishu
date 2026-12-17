@@ -47,12 +47,13 @@ def build(cands, ongoing, now):
     def line(r, extra):
         return r["record_id"], f"{_who(r['fields'])} — {extra}"
 
-    reply = sorted((r for r in live if r["fields"].get("메일 상태") == "답장 필요"),
+    actionable = [r for r in live if not r["fields"].get("답장 스킵")]
+    reply = sorted((r for r in actionable if r["fields"].get("메일 상태") == "답장 필요"),
                    key=lambda r: -(_ms(r["fields"].get("마지막 수신")) or 0))
     customers = [r for r in reply if r["fields"].get("상태") == "고객"]
     others = [r for r in reply if r["fields"].get("상태") != "고객"]
     shown = {r["record_id"] for r in reply}
-    waiting = sorted((r for r in live if (r["fields"].get("미회신 건수") or 0) > 0 and r["record_id"] not in shown),
+    waiting = sorted((r for r in actionable if (r["fields"].get("미회신 건수") or 0) > 0 and r["record_id"] not in shown),
                      key=lambda r: (r["fields"].get("미회신 최근 대기(일)") is None,
                                     r["fields"].get("미회신 최근 대기(일)") or 0))
     stale = sorted((r for r in live if r["fields"].get("우선순위") in ("A+", "A")

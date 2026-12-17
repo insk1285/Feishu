@@ -76,6 +76,19 @@ def main(argv):
         print(f"UNANSWERED_READ_SKIPPED reason={type(e).__name__}")
         unanswered_rows, unanswered = None, None
 
+    import notion_store
+    # Validate the snapshot before it can reset candidate counts or owner skips.
+    if unanswered_rows is None and type(notion) is notion_store.Notion:
+        raise StoreError("unanswered source unavailable")
+    readback_error = None
+    # One row per unanswered mail, any sender (real Notion only; offline tests use a fake).
+    if unanswered_rows is not None and type(notion) is notion_store.Notion:
+        import unanswered_mail
+        try:
+            unanswered_mail.sync(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"], unanswered_rows, dry=dry)
+        except unanswered_mail.ReadbackMismatch as exc:
+            readback_error = exc  # valid snapshot, still refresh the separate candidate table
+
     auto_state = os.environ.get("NOTION_TARGET_AUTO_STATE", "true").strip().lower() != "false"
     now = tl.to_ms(dt.datetime.now(dt.timezone.utc))
     updates, stats, moves = [], collections.Counter(), collections.Counter()
@@ -117,11 +130,8 @@ def main(argv):
             updates.append((rec["record_id"], diff))
     if not dry:
         notion.update(T_CAND, updates)
-    import notion_store
-    # One row per unanswered mail, any sender (real Notion only; offline tests use a fake).
-    if unanswered_rows is not None and type(notion) is notion_store.Notion:
-        import unanswered_mail
-        unanswered_mail.sync(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"], unanswered_rows, dry=dry)
+    if readback_error:
+        raise readback_error
     print("NOTION_TARGET_STATUS_" + ("DRY_RUN" if dry else "PASS"),
           f"messages={len(messages)} rows_changed={len(updates)}",
           " ".join(f"{k}={v}" for k, v in sorted(stats.items())),
@@ -133,7 +143,8 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except (StoreError, RuntimeError) as e:
-        print("NOTION_TARGET_STATUS_FAILED " + str(e).split(" — ")[0][:300], file=sys.stderr)
+        reason = str(e) if str(e).startswith("unanswered ") else type(e).__name__
+        print("NOTION_TARGET_STATUS_FAILED " + reason, file=sys.stderr)
         sys.exit(1)
     except Exception as e:  # public logs: no traceback, it can quote mail data
         print(f"NOTION_TARGET_STATUS_FAILED {type(e).__name__}", file=sys.stderr)

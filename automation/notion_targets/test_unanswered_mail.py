@@ -1,6 +1,7 @@
 """Synthetic rows only."""
 import datetime as dt
 import unittest
+from unittest.mock import patch
 
 import unanswered_mail as um
 
@@ -42,6 +43,39 @@ class PlanTests(unittest.TestCase):
         after = [{"record_id": "x", "fields": {**creates[0], "제목": "[RNA-seq] 다른 제목 2026-12-15 및 기타"}}]
         _, updates, _ = um.plan(rows, after, TODAY)
         self.assertEqual(list(updates[0][1]), ["제목"])
+
+    def test_display_equivalence(self):
+        self.assertTrue(um._same("A\u00a0B", "A\t B", "제목"))
+        self.assertTrue(um._same("가", "\u1100\u1161", "제목"))
+        self.assertFalse(um._same("a b", "ab", "제목"))
+        self.assertFalse(um._same("a  b", "a b", "키"))
+
+    def test_partial_source_blocked_before_write(self):
+        with patch.object(um, "MailNotion") as cls:
+            n = cls.return_value
+            n.tables.return_value = {um.TITLE: "db"}
+            n.records.return_value = [{"record_id": str(i), "fields": {"키": str(i)}} for i in range(354)]
+            for rows in ([], [sheet("1")], [sheet("")], [sheet("1")] * 1599):
+                with self.assertRaises(um.N.StoreError):
+                    um.sync("t", "p", rows, TODAY)
+            n.archive.assert_not_called()
+            n.update.assert_not_called()
+            n.create.assert_not_called()
+            um.guard([sheet("1")], n.records.return_value, ["2"])
+
+    def test_readback_retries_reads_only(self):
+        row = sheet("1")
+        old = [{"record_id": "r", "fields": {"키": "1"}}]
+        after = [{"record_id": "r", "fields": um.convert(row, TODAY)}]
+        with patch.object(um, "MailNotion") as cls, patch.object(um.time, "sleep"):
+            n = cls.return_value
+            n.tables.return_value = {um.TITLE: "db"}
+            n.records.side_effect = [old, old, after]
+            um.sync("t", "p", [row], TODAY)
+            n.update.assert_called_once()
+            n.records.side_effect = [old] * 4
+            with self.assertRaises(um.N.StoreError):
+                um.sync("t", "p", [row], TODAY)
 
     def test_idempotent(self):
         rows = [sheet("inbox:1")]

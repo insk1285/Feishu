@@ -7,6 +7,9 @@ and is never written here. Logs carry counts only.
 """
 import datetime as dt
 import re
+import time
+import unicodedata
+from collections import Counter
 
 import notion_store as N
 
@@ -48,8 +51,16 @@ def waiting(row):
     return int(hit.group(1)) if hit else None
 
 
+def display_text(value):
+    # Compare single-line display fields without touching identity or owner fields.
+    text = unicodedata.normalize("NFC", str(value or ""))
+    return " ".join(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\ufeff]", "", text).split())
+
+
 def convert(row, today):
     out = {k: str(row.get(src) or "").strip()[:1900] for k, (_, src) in COLUMNS.items() if src}
+    for key in ("제목", "보낸 사람", "받는 사람", "프로젝트"):
+        out[key] = display_text(out[key])
     out["제목"] = out["제목"] or "(제목 없음)"
     if not out["키"]:
         out["키"] = (out["보낸 사람"] + "|" + out["제목"])[:300]
@@ -80,6 +91,8 @@ def _same(a, b, key=None):
         return True
     if key == "받은 시각":  # Notion echoes the instant in its own format
         return _instant(a) is not None and _instant(a) == _instant(b)
+    if key in ("제목", "보낸 사람", "받는 사람", "프로젝트"):
+        return display_text(a) == display_text(b)
     return a == b
 
 
@@ -157,23 +170,44 @@ class MailNotion(N.Notion):
             self._req("PATCH", f"/pages/{rid}", {"archived": True})
 
 
+def guard(rows, existing, archive):
+    # The upstream sheet is cleared before refill. Never treat a partial snapshot
+    # as authority to retire a large part of the destination.
+    if not rows or len(rows) >= 1599 or any(not str(r.get("uid") or "").strip() for r in rows):
+        raise N.StoreError("unanswered source empty, truncated or missing uid")
+    if archive and (len(archive) == len(existing) or len(archive) > max(3, len(existing) // 5)):
+        raise N.StoreError("unanswered archive limit exceeded")
+
+
+class ReadbackMismatch(N.StoreError):
+    pass
+
+
 def sync(token, parent, sheet_rows, today=None, dry=False):
     today = today or dt.datetime.now(KST).date()
     notion = MailNotion(token, parent)
     if not dry:
         notion.ensure()
-    existing = notion.records(TITLE) if notion._tables else []
+    existing = notion.records(TITLE) if TITLE in notion.tables() else []
     creates, updates, archive = plan(sheet_rows, existing, today)
-    if not sheet_rows and len(existing) > 20:
-        raise N.StoreError("unanswered list empty; refusing to archive every row")
     print(f"UNANSWERED_MAIL_PLAN source={len(sheet_rows)} notion={len(existing)} "
           f"create={len(creates)} update={len(updates)} archive={len(archive)}", flush=True)
+    guard(sheet_rows, existing, archive)
     if dry:
         return
     notion.create(TITLE, creates)
     notion.update(TITLE, updates)
     notion.archive(archive)
-    again = plan(sheet_rows, notion.records(TITLE), today)
-    if any(again):
-        raise N.StoreError("unanswered mail readback mismatch")
-    print(f"UNANSWERED_MAIL_APPLIED rows={len(creates) + len(existing) - len(archive)}", flush=True)
+    for attempt, delay in enumerate((0, 2, 5), 1):
+        if delay:
+            time.sleep(delay)
+        current = notion.records(TITLE)
+        new, changed, stale = plan(sheet_rows, current, today)
+        if not (new or changed or stale):
+            print(f"UNANSWERED_MAIL_APPLIED rows={len(current)}", flush=True)
+            return
+        # Public logs: fixed column names and counts only, never values or IDs.
+        counts = Counter(k for _, fields in changed for k in fields)
+        print(f"UNANSWERED_MAIL_DIFF attempt={attempt} create={len(new)} update={len(changed)} "
+              f"archive={len(stale)} fields={dict(counts)}", flush=True)
+    raise ReadbackMismatch("unanswered mail readback mismatch")
