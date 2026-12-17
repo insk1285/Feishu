@@ -85,6 +85,11 @@ def main(argv):
     if unanswered_rows is not None and type(notion) is notion_store.Notion:
         import unanswered_mail
         try:
+            unanswered_mail.attach_body_cells(session, src, unanswered_rows)
+        except Exception as exc:
+            # A temporary cache failure must not stop mail sync or erase existing links.
+            print(f"MAIL_BODY_LINKS_SKIPPED reason={type(exc).__name__}")
+        try:
             unanswered_mail.sync(os.environ["NOTION_TOKEN"], os.environ["NOTION_PARENT_PAGE"], unanswered_rows, dry=dry)
         except unanswered_mail.ReadbackMismatch as exc:
             readback_error = exc  # valid snapshot, still refresh the separate candidate table
