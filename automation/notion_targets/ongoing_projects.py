@@ -19,6 +19,7 @@ COLUMNS = {
     "고객명": ("rich_text", 124), "USD": ("number", 100), "PO received": ("date", 119),
     "PO sent": ("checkbox", 94), "Sync": ("checkbox", 79), "Forecast": ("checkbox", 97),
     "Sample Pickup": ("date", 149), "진행 상황": ("rich_text", 200),
+    "SIF Approved": ("checkbox", 130),
     "Prepayment": ("select", 120), "SIF 제출": ("checkbox", 90), "SIF 대기": ("checkbox", 100),
 }
 PREPAY_TITLE = "2. Prepayments"
@@ -62,6 +63,10 @@ def views(props):
         WAITING: {
             "configuration": table,
             "filter": {"property": WAITING, "checkbox": {"equals": True}},
+        },
+        "SIF Approved": {
+            "configuration": table,
+            "filter": {"property": "SIF Approved", "checkbox": {"equals": True}},
         },
         "캘린더": {
             "configuration": {"type": "calendar", "date_property_id": pid("Sample Pickup")},
@@ -274,7 +279,7 @@ def sync(notion, board, apply=False, evidence=None, prepay=None):
     changes = creates + [fields for _, fields in updates]
     for name, field in (("start", "시작"), ("usd", "USD"), ("received", "PO received"),
                         ("sent", "PO sent"), ("pickup", "Sample Pickup"), ("forecast", "Forecast"),
-                        ("prepayment", "Prepayment"), ("sif", "SIF 제출"), ("waiting", "SIF 대기")):
+                        ("prepayment", "Prepayment"), ("sif", "SIF 제출"), ("approved", "SIF Approved"), ("waiting", "SIF 대기")):
         stats[name] = sum(field in fields for fields in changes)
     print("ONGOING_PLAN", f"existing={len(rows)}", " ".join(f"{k}={v}" for k, v in stats.items()), flush=True)
     if not apply:
@@ -311,7 +316,7 @@ def sync(notion, board, apply=False, evidence=None, prepay=None):
                                         ("start", "시작"), ("usd", "USD"), ("received", "PO received"),
                                         ("sent", "PO sent"), ("pickup", "Sample Pickup"),
                                         ("forecast", "Forecast"), ("prepayment", "Prepayment"),
-                                        ("waiting", "SIF 대기"))))
+                                        ("approved", "SIF Approved"), ("waiting", "SIF 대기"))))
 
 
 def main():

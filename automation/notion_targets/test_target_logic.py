@@ -83,7 +83,13 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(idx.status("park@lab.org")["sent_count"], 0)  # system sender is not a reply
 
     def test_never_sent_and_delegate(self):
-        self.assertEqual(self.idx.status("park@new.org")["status"], "never_sent")
+        self.assertEqual(self.idx.status("unknown@example.org")["status"], "never_sent")
+        incoming = self.idx.status("park@new.org")
+        self.assertEqual(incoming["status"], "first_inquiry")
+        want = tl.desired_fields("Target", incoming, None)
+        self.assertEqual(want["메일 상태"], "최초 문의")
+        self.assertNotIn("상태", want)
+        self.assertEqual((want["보낸 횟수"], want["받은 횟수"]), (0, 1))
         self.assertEqual(self.idx.status("choi@client.org")["sent_count"], 1)
         self.assertEqual(self.idx.status(OWN)["sent_count"], 0)  # own address never a target match
 

@@ -20,6 +20,19 @@ def page(**fields):
 class SifWaitTests(unittest.TestCase):
     TODAY = op.date(2026, 12, 15)
 
+    def test_approval_requires_explicit_evidence(self):
+        for state, stage, expected in [("SUBMITTED", "SIF received", False), ("", "Sample QC", False),
+                                       ("APPROVED", "Sample QC", True), ("", "SIF Approved", True)]:
+            row = board(**{"SIF State": state, "Current Stage": stage})
+            fields = op.plan([row], [])[0][0]
+            self.assertEqual(bool(fields.get("SIF Approved")), expected)
+            if expected:
+                self.assertTrue(fields["SIF 제출"])
+                self.assertFalse(fields.get("SIF 대기"))
+        old = page(**{"SIF Approved": True})
+        edit = op.plan([board(**{"SIF State": "SUBMITTED", "Current Stage": "SIF received"})], [old])[1]
+        self.assertIs(edit[0][1]["SIF Approved"], False)
+
     def fields(self, prepay=None, key=KEY, po=None, **row):
         evidence = {key: {"PO received": po}} if po else None
         create, = op.plan([board(key, **{"Source Key": "PROJECT:" + key, **row})], [], evidence, prepay=prepay,
