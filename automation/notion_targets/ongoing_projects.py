@@ -39,8 +39,15 @@ RENAMED = {"Prepayment 대기": "SIF 대기", "SIF 승인": "SIF 제출"}
 
 GROUP_VIEW = "진행 상태별 프로젝트"
 ORDER_FIELD = "진행 순서 (자동)"
-DISPLAY = ("Quot Issued", "PO received", "SIF Requested", "SIF Received", "SIF Approved",
-           "Sample Sent", "Date release", "State Confirm", "Payment completed", "CSS만료")
+DISPLAY = ("Quot Issued", "SIF Requested", "SIF Received", "SIF Approved", "PO received",
+           "Sample Sent", "Date release", "State Confirm", "CSS만료", "Hold", "Payment completed")
+
+
+def status_rank(option):
+    # Keep custom options in their relative order before the two terminal groups.
+    names = [name.casefold() for name in DISPLAY]
+    label = " ".join(option["name"].split()).casefold()
+    return names.index(label) if label in names else names.index("hold") - 0.5
 
 
 def is_status_group(group, pid):
@@ -96,8 +103,7 @@ def ensure_order(n):
     if not new and not is_status_group(group, pid):
         return
     options = props["진행 상태"]["select"]["options"]
-    rank = {s: i for i, s in enumerate(DISPLAY)}
-    wanted = sorted(options, key=lambda o: rank.get(o["name"], 99))
+    wanted = sorted(options, key=status_rank)
     if options != wanted:
         n.step = "status_options"
         ordered = [{"id": o["id"], "name": o["name"]} for o in wanted]
@@ -126,6 +132,10 @@ def ensure_order(n):
     final = n._req("GET", path)["properties"]
     actual = final["진행 상태"]["select"]["options"]
     colors = {o["id"]: o.get("color") for o in options}
+    labels = [" ".join(o["name"].split()).casefold() for o in actual]
+    pos = lambda name: labels.index(name) + 1 if name in labels else 0
+    print(f"WORKFLOW_ORDER approved={pos('sif approved')} po={pos('po received')} "
+          f"hold={pos('hold')} payment={pos('payment completed')} total={len(labels)}", flush=True)
     print(f"PROJECT_SELECT_VERIFIED native=1 filters=1 columns={int(same_columns)} "
           f"helper_removed={int(ORDER_FIELD not in final)} "
           f"colors={int(colors == {o['id']: o.get('color') for o in actual})} "
