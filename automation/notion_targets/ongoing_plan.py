@@ -152,6 +152,11 @@ def _progress(row, lane, previous):
     return line + ("\n" + previous if previous else "")
 
 
+def sif_approved(row, lane):
+    return lane == ACTIVE and (_cell(row, "SIF State").upper() == "APPROVED"
+                                   or _stage_key(_cell(row, "Current Stage")) == "sif approved")
+
+
 def sif_submitted(row, lane):
     """SIF submitted (or approved), or the project already moved past it."""
     stage = _stage_key(_cell(row, "Current Stage"))
@@ -186,8 +191,7 @@ def prepayment_fields(row, key, lane, prepay, today, po_received=None):
     po = _day(po_received)
     late = bool(po and (today - po).days >= SIF_GRACE_DAYS)
     # Submission and later lab milestones alone do not attest approval.
-    approved = lane == ACTIVE and (_cell(row, "SIF State").upper() == "APPROVED"
-                                   or _stage_key(_cell(row, "Current Stage")) == "sif approved")
+    approved = sif_approved(row, lane)
     return {"Prepayment": label, SUBMITTED: submitted, "SIF Approved": approved,
             WAIT: bool(not submitted and (label in PREPAY_WAITING or late))}
 

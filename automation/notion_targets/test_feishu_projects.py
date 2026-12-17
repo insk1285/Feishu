@@ -17,6 +17,17 @@ def board(amea, **kw):
 
 
 class FeishuProjectsTests(unittest.TestCase):
+    def test_approved_view(self):
+        f = board("AMEA-1") | {"Workflow Lane": "PRODUCTION_ACTIVE", "SIF State": "APPROVED",
+                               "PM Source Coverage": "CURRENT_INPUT"}
+        self.assertIs(F.to_project(f)["SIF Approved"], True)
+        for change in ({"Workflow Lane": "ARCHIVE"}, {"PM Data Check": "CONFLICT"},
+                       {"SIF State": "SUBMITTED"}, {"PM Source Coverage": "OLD"}):
+            self.assertIs(F.to_project(f | change)["SIF Approved"], False)
+        n = FakeNotion()
+        n.setup(log=lambda *_: None)
+        self.assertTrue({"최초 문의", "SIF Approved"} <= {v["name"] for v in n.views.values()})
+
     def test_services_mapping(self):
         self.assertEqual(F.services_of("mRNASeq"), ["NGS"])
         self.assertEqual(F.services_of("Olink Target 96"), ["Olink"])

@@ -12,6 +12,7 @@ Logs aggregate counts only.
 Env: FEISHU_APP_ID, FEISHU_APP_SECRET, NOTION_TOKEN, NOTION_PARENT_PAGE
 Args: --dry-run
 """
+import hashlib
 import os
 import re
 import sys
@@ -25,7 +26,9 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "feishu"))
 import notion_store as N  # noqa: E402
 
-OWNED = ("프로젝트명", "AMEA", "기관", "고객", "서비스", "서비스 상세", "진행 단계", "진행률")
+from ongoing_plan import sif_approved, COVERAGE, CURRENT
+
+OWNED = ("SIF Approved", "프로젝트명", "AMEA", "기관", "고객", "서비스", "서비스 상세", "진행 단계", "진행률")
 
 _LCMS = re.compile(r"lc-?ms|metabol|proteom|lipid|mass\s*spec|\bms/ms\b|untarget|targeted\s*ms|dia\b|tmt", re.I)
 _NGS = re.compile(r"seq|wgs|wes|exome|genom|transcript|rna|dna|16s|18s|\bits\b|amplicon|single[\s-]*cell|10x|"
@@ -64,6 +67,9 @@ def to_project(fields):
     except ValueError:
         prog = None
     return {
+        "SIF Approved": (N.text_of(fields.get(COVERAGE)).strip() == CURRENT
+                         and N.text_of(fields.get("PM Data Check")).strip() != "CONFLICT"
+                         and sif_approved(fields, N.text_of(fields.get("Workflow Lane")).strip())),
         "프로젝트명": f"{amea} {name}".strip(), "AMEA": amea,
         "기관": N.text_of(fields.get("Institution")).strip(), "고객": N.text_of(fields.get("Customer")).strip(),
         "서비스": services_of(detail + " " + name), "서비스 상세": detail,
@@ -150,6 +156,58 @@ def read_board(token=None):
     raise RuntimeError("FEISHU_MAX_PAGES")
 
 
+def dashboard(n):
+    def matches(pid):
+        return hashlib.sha256(N.norm_id(pid).encode()).hexdigest() == "4323daa8e29f10e14c9776bd466dcd3cf9bc39ef187228f653f6c516d3c13441"
+
+    page = n.parent
+    if not matches(page):
+        result = n._req("POST", "/search", {"query": "Customer Target",
+                        "filter": {"property": "object", "value": "page"}})
+        page = next((p["id"] for p in result["results"] if matches(p["id"])), None)
+        if not page:
+            print("CUSTOMER_TARGET page_unavailable=1")
+            return
+    meta = n._req("GET", "/pages/" + page)
+    if meta.get("public_url") or meta.get("archived") or meta.get("in_trash"):
+        raise N.StoreError("dashboard unavailable")
+    links = {}
+    for table, label in ((N.T_CAND, "최초 문의"), (N.T_PROJ, "SIF Approved")):
+        db = n.tid(table)
+        views = [n._req("GET", "/views/" + vid, version=N.VIEWS_VERSION) for vid in n._views(db)]
+        found = [v for v in views if v.get("name") == label and v.get("filter")]
+        if len(found) != 1:
+            raise N.StoreError("target view missing or ambiguous")
+        links[label] = "https://www.notion.so/" + N.norm_id(db) + "?v=" + N.norm_id(found[0]["id"])
+    path = f"/blocks/{page}/children"
+
+    def existing():
+        urls, cur = set(), None
+        while True:
+            data = n._req("GET", path, page_size=100, start_cursor=cur)
+            for b in data["results"]:
+                for t in b.get("paragraph", {}).get("rich_text", []):
+                    urls.add(t.get("href") or ((t.get("text") or {}).get("link") or {}).get("url"))
+            if not data.get("has_more"):
+                return urls
+            cur = data["next_cursor"]
+
+    have = existing()
+    parts = []
+    for name, url in links.items():
+        if url not in have:
+            if parts:
+                parts += N._rt("    ·    ")
+            parts.append({"type": "text", "text": {"content": name, "link": {"url": url}}})
+    if parts:
+        n._req("PATCH", path, {"children": [{"object": "block", "type": "paragraph",
+                "paragraph": {"rich_text": parts}}]})
+        have = existing()
+    if not set(links.values()) <= have:
+        raise N.StoreError("shortcut verification failed")
+    print(f"CUSTOMER_TARGET parent_match={int(page == n.parent)} page_verified=1 links_verified=2")
+
+
 def main(argv):
     dry = "--dry-run" in argv
     need = ("FEISHU_APP_ID", "FEISHU_APP_SECRET", "NOTION_TOKEN", "NOTION_PARENT_PAGE")
@@ -163,6 +221,12 @@ def main(argv):
     if not dry:
         notion.create(N.T_PROJ, creates)
         notion.update(N.T_PROJ, updates)
+        approved = {amea_of(f) for f in board if amea_of(f) and to_project(f)["SIF Approved"]}
+        actual = {r["fields"].get("AMEA") for r in notion.records(N.T_PROJ) if r["fields"].get("SIF Approved")}
+        if approved != actual:
+            raise N.StoreError("approval mismatch")
+        print(f"PROJECT_APPROVAL_VERIFIED rows={len(actual)}")
+        dashboard(notion)
     print(("FEISHU_PROJECTS_DRY_RUN " if dry else "FEISHU_PROJECTS_PASS ")
           + " ".join(f"{k}={v}" for k, v in st.items()))
     return 0
