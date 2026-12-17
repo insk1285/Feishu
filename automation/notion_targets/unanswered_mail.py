@@ -26,6 +26,7 @@ COLUMNS = {
     "받는 사람": ("rich_text", "to"),
     "키": ("rich_text", "uid"),
     "원문 위치": ("rich_text", "_body_cell"),
+    "본문 미리보기": ("rich_text", "_preview"),
 }
 OWNER = {"답장 스킵": {"checkbox": {}}, "수신": {"formula": {"expression": SHORT}}}
 _DISPLAY = re.compile(r"(\d{1,2})/(\d{1,2})\D+(\d{1,2}):(\d{2})")
@@ -42,6 +43,11 @@ def body_cells(ids):
     return cells
 
 
+def inline_preview(body):
+    text = display_text(body)
+    return text if len(text) <= 200 else text[:199].rstrip() + "…"
+
+
 def attach_body_cells(session, src, rows):
     from urllib.parse import urlencode
     sheet = "1Fo0Tc6PQ3Ek0-33lmegScM_z8ST-ShUYQ0K3kD4PqnI"
@@ -50,13 +56,18 @@ def attach_body_cells(session, src, rows):
     if not any(t["properties"].get("sheetId") == 126171000 and
                t["properties"].get("title") == "미회신 메일 보기" for t in meta["sheets"]):
         raise N.StoreError("mail cache tab mismatch")
-    query = urlencode([("ranges", "'미회신 메일 보기'!" + span) for span in ("E:E", "D1")])
-    ranges = src.api(session, "GET", url + "/values:batchGet?" + query)["valueRanges"]
-    if ranges[-1].get("values") != [["메일 본문  ·  최대 1,000자"]]:
-        raise N.StoreError("mail body column changed")
-    cells = body_cells(ranges[0]["values"])
+    query = urlencode({"ranges": "'미회신 메일 보기'!D1:E10000"})
+    values = src.api(session, "GET", url + "/values:batchGet?" + query)["valueRanges"][0]["values"]
+    if not values or values[0] != ["메일 본문  ·  최대 1,000자", "Mail UID"] or len(values)<2:
+        raise N.StoreError("mail preview schema or data unavailable")
+    cells = body_cells([r[1:2] for r in values])
     for row in rows:
-        row["_body_cell"] = cells.get(str(row.get("uid", "")).strip().lower(), "")
+        uid = str(row.get("uid", "")).strip().lower()
+        cell = cells.get(uid, "")
+        row["_body_cell"] = cell
+        row["_preview"] = inline_preview(values[int(cell[1:])-1][0]) if cell else ""
+    print(f"INLINE_PREVIEWS populated={sum(bool(r['_preview']) for r in rows)} "
+          f"max_chars={max((len(r['_preview']) for r in rows), default=0)}")
     print(f"MAIL_BODY_LINKS linked={sum(bool(r['_body_cell']) for r in rows)} total={len(rows)}")
 
 
@@ -91,6 +102,8 @@ def convert(row, today):
     out = {k: str(row.get(src) or "").strip()[:1900] for k, (_, src) in COLUMNS.items() if src}
     if "_body_cell" not in row:
         out.pop("원문 위치", None)
+    if "_preview" not in row:
+        out.pop("본문 미리보기", None)
     for key in ("제목", "보낸 사람", "받는 사람", "프로젝트"):
         out[key] = display_text(out[key])
     out["제목"] = out["제목"] or "(제목 없음)"

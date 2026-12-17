@@ -88,6 +88,28 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(um.plan([row], [{"record_id":"x", "fields":old}], TODAY),
                          ([], [("x", {"원문 위치":"D4"})], []))
 
+    def test_inline_limit(self):
+        for n in (199, 200, 201, 1000):
+            text = um.inline_preview("한"*n)
+            self.assertEqual(len(text), min(n, 200))
+            self.assertEqual(text.endswith("…"), n > 200)
+        self.assertEqual(um.inline_preview("  a\n b  "), "a b")
+
+    def test_verified_previews(self):
+        from unittest.mock import Mock
+        src = Mock()
+        src.api.side_effect = [
+            {"sheets":[{"properties":{"sheetId":126171000, "title":"미회신 메일 보기"}}]},
+            {"valueRanges":[{"values":[["메일 본문  ·  최대 1,000자","Mail UID"],
+             ["x","inbox:1"], [], ["한"*220,"inbox:2"], ["y","inbox:1"]]}]}]
+        rows = [sheet("inbox:1"), sheet("inbox:2"), sheet("inbox:3")]
+        um.attach_body_cells(None, src, rows)
+        self.assertEqual([r["_preview"] for r in rows], ["","한"*199+"…",""])
+        self.assertEqual(rows[1]["_body_cell"], "D4")
+        existing = [{"record_id":"r", "fields":um.convert(rows[1], TODAY)}]
+        self.assertEqual(um.plan([rows[1]], existing, TODAY), ([],[],[]))
+        self.assertEqual(um.plan([sheet("inbox:2")], existing, TODAY), ([],[],[]))
+
     def test_idempotent(self):
         rows = [sheet("inbox:1")]
         creates, _, _ = um.plan(rows, [], TODAY)
