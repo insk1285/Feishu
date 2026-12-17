@@ -12,7 +12,7 @@ from project_data_checks import AMEA_RE, COVERAGE, CURRENT
 from project_settlement import ACTIVE, ARCHIVE, PAYMENT
 
 STATUSES = (
-    "Quot Issued", "PO received", "Sample Sent", "Date release",
+    "Quot Issued", "SIF Requested", "PO received", "SIF Received", "SIF Approved", "Sample Sent", "Date release",
     "State Confirm", "Payment completed", "CSS만료",
 )
 SERVICES = (
@@ -83,7 +83,6 @@ _STAGE.update({
     # Feishu stages seen on the board, mapped to the template's commercial milestones.
     # Before samples arrive the deal is at least quoted; PO mail evidence lifts it to PO received.
     "contract 생성": "Quot Issued", "contract created": "Quot Issued", "contract ready": "Quot Issued",
-    "sif requested": "Quot Issued", "sif received": "Quot Issued",
     "statement confirmation": "State Confirm",
 })
 # Lab stages mean the samples are with the lab. A bare "Sample QC" still needs the board
@@ -91,7 +90,7 @@ _STAGE.update({
 # their own because any sub-project in the lab means samples were sent.
 # Commercial milestones in order. The sync may move a row forward along this list
 # (never back). Values outside it, such as a manual "Hold" or "CSS만료", are left alone.
-PROGRESSION = ("Quot Issued", "PO received", "Sample Sent", "Date release", "State Confirm", "Payment completed")
+PROGRESSION = ("Quot Issued", "SIF Requested", "PO received", "SIF Received", "SIF Approved", "Sample Sent", "Date release", "State Confirm", "Payment completed")
 LAB_STAGES = {"sample qc", "sample qc review", "sample qc issue", "library preparation",
               "library construction", "sequencing", "data qc", "bi analysis"}
 
@@ -251,8 +250,13 @@ def plan(board_rows, notion_rows, evidence=None, prepay=None, today=None):
         # Initialize missing details once. Never replace human selections.
         details = _details(row, key, lane)
         facts = evidence.get(key, {}) if (lane == ACTIVE and evidence) else {}
-        if details.get("진행 상태") == "Quot Issued" and (facts.get("PO received") or facts.get("PO sent")):
+        if details.get("진행 상태") in ("Quot Issued", "SIF Requested") and (
+                facts.get("PO received") or facts.get("PO sent") or old.get("PO received") or old.get("PO sent")):
             details["진행 상태"] = "PO received"
+        # Preserve later milestones. Only promote early rows on explicit approval.
+        if sif_approved(row, lane) and details.get("진행 상태") in (
+                None, "Quot Issued", "SIF Requested", "PO received", "SIF Received"):
+            details["진행 상태"] = "SIF Approved"
         changes = {k: v for k, v in details.items() if not _cell(old, k)}
         new, cur = details.get("진행 상태"), _cell(old, "진행 상태")
         if new in PROGRESSION and cur in PROGRESSION and PROGRESSION.index(new) > PROGRESSION.index(cur):

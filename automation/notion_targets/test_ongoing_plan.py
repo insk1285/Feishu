@@ -20,6 +20,19 @@ def page(**fields):
 class SifWaitTests(unittest.TestCase):
     TODAY = op.date(2026, 12, 15)
 
+    def test_migrate_grouped_rows_without_regression(self):
+        for target in ("SIF Requested", "SIF Received", "SIF Approved"):
+            source = board(**{"Current Stage": target.lower()})
+            old = page(**{"진행 상태": "Quot Issued"})
+            patch = op.plan([source], [old])[1][0][1]
+            self.assertEqual(patch["진행 상태"], target)
+            old["fields"].update(patch)
+            self.assertFalse(op.plan([source], [old])[1])
+        for current in ("PO received", "Sample Sent", "Payment completed", "Hold"):
+            edits = op.plan([source], [page(**{"진행 상태": current})])[1]
+            self.assertEqual(edits[0][1].get("진행 상태", current),
+                             "SIF Approved" if current == "PO received" else current)
+
     def test_approval_requires_explicit_evidence(self):
         for state, stage, expected in [("SUBMITTED", "SIF received", False), ("", "Sample QC", False),
                                        ("APPROVED", "Sample QC", True), ("", "SIF Approved", True)]:
@@ -100,8 +113,8 @@ class OngoingPlanTests(unittest.TestCase):
 
     def test_learned_stage_milestones_fill_blank_status(self):
         reported = {"PM Status Check": "STAGE_REPORTED"}
-        for stage, expected in [("🟡 Contract 생성", "Quot Issued"), ("SIF requested", "Quot Issued"),
-                                ("SIF received", "Quot Issued"), ("Sample QC issue", "Sample Sent"),
+        for stage, expected in [("🟡 Contract 생성", "Quot Issued"), ("SIF requested", "SIF Requested"),
+                                ("SIF received", "SIF Received"), ("Sample QC issue", "Sample Sent"),
                                 ("Library preparation", "Sample Sent"), ("Statement confirmation", "State Confirm")]:
             self.assertEqual(op.plan([board(**{"Current Stage": stage, **reported})], [])[0][0]["진행 상태"],
                              expected, stage)
@@ -122,7 +135,7 @@ class OngoingPlanTests(unittest.TestCase):
         sif = board(**{"Current Stage": "SIF requested"})
         self.assertEqual(op.plan([sif], [page(**{"진행 상태": "Quot Issued"})], po)[1][0][1]["진행 상태"],
                          "PO received")
-        self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Quot Issued"})])[1][0][1])
+        self.assertEqual(op.plan([sif], [page(**{"진행 상태": "Quot Issued"})])[1][0][1]["진행 상태"], "SIF Requested")
         self.assertNotIn("진행 상태", op.plan([sif], [page(**{"진행 상태": "Sample Sent"})], po)[1][0][1])
 
     def test_service_falls_back_to_quote_name(self):
