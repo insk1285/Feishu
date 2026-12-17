@@ -462,7 +462,7 @@ def read_identity_target(token, root):
     if not isinstance(tid, str) or not re.fullmatch(r"tbl[A-Za-z0-9]+", tid):
         raise SafeError("IDENTITY_TARGET_ID_INVALID")
     path = root + "/tables/" + urllib.parse.quote(tid, safe="")
-    return tid, list_all(path + "/records", token, "identity_plan_records")
+    return tid, list_all(path + "/records", token, "identity_plan_records", page_size=500)
 
 
 def identity_change_summary(existing, desired):
@@ -582,9 +582,39 @@ def ensure_views(token, tid, path):
         print("IDENTITY_VIEW_READY=" + title + " URL=" + BASE_URL + "?table=" + tid + "&view=" + vid)
 
 
-def changes(token, path, records, limit):
-    existing = list_all(path + "/records", token, "identity_list_records")
+def partition_changes(existing, records, held=None):
+    """Keep an entire relationship row intact when its nonempty opportunity is at risk."""
+    identity_change_summary(existing, records)  # validate even rows we will hold
+    previous = {field_text(r["fields"].get("Mail Key")): r["fields"]
+                for r in existing if r.get("fields")}
+    protected = dict(held or {})
+    safe, reasons = [], collections.Counter()
+    for row in records:
+        key = row["Mail Key"]
+        old = previous.get(key, {})
+        before = field_text(old.get("Opportunity ID"))
+        after = field_text(row.get("Opportunity ID"))
+        if key in protected or (before and before != after):
+            if key in protected and before != protected[key]:
+                raise SafeError("IDENTITY_PROTECTED_ROW_CHANGED")
+            protected[key] = before
+            reason = row.get("Project Link")
+            reasons["replacement" if after else reason if reason in {
+                "PROJECT_ID_UNMATCHED", "PROJECT_ID_CONFLICT_REVIEW", "MULTIPLE_PROJECTS_REVIEW",
+                "NO_PROJECT_ID", "PROJECT_ID_EXACT"} else "other"] += 1
+        else:
+            safe.append(row)
+    require_safe_opportunity_changes(identity_change_summary(existing, safe))
+    print("IDENTITY_PROTECTED rows=" + str(len(protected)) + " reasons=" + json.dumps(reasons), flush=True)
+    return safe, protected
+
+
+def changes(token, path, records, limit, *, held=None):
+    existing = list_all(path + "/records", token, "identity_list_records", page_size=500)
     # Recheck against the actual pre-write snapshot, not the prior plan.
+    if held is not None:
+        records, protected = partition_changes(existing, records, held)
+        held.update(protected)
     require_safe_opportunity_changes(identity_change_summary(existing, records))
     bykey = {}
     for x in existing:
@@ -595,7 +625,8 @@ def changes(token, path, records, limit):
             raise SafeError("IDENTITY_DUPLICATE_MAIL_KEY")
         bykey[key] = x
     creates, updates, unchanged = [], [], 0
-    for row in records:
+    # New keys get priority within the existing bounded batch.
+    for row in sorted(records, key=lambda r: r["Mail Key"] in bykey):
         key = row["Mail Key"]
         old = bykey.get(key)
         if old and same(old.get("fields") or {}, row):
@@ -606,13 +637,16 @@ def changes(token, path, records, limit):
         now = dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
         fields = {**row, "Last Sync KST": now}
         if old:
-            updates.append({"record_id": old["record_id"], "fields": fields})
+            # Avoid writing back an unchanged ID or unrelated manual fields.
+            delta = {k: v for k, v in fields.items() if k in ("Mail Key", "Last Sync KST")
+                     or field_text(old["fields"].get(k)) != str(v).strip()}
+            updates.append({"record_id": old["record_id"], "fields": delta})
         else:
             creates.append({"fields": fields})
     return creates, updates, unchanged
 
 
-def batch_apply(token, path, creates, updates):
+def batch_apply(token, path, creates, updates, *, held=None, desired_keys=None):
     for action, url, rows in (
         ("identity_batch_create", path + "/records/batch_create", creates),
         ("identity_batch_update", path + "/records/batch_update", updates),
@@ -628,8 +662,8 @@ def batch_apply(token, path, creates, updates):
                 import time
                 time.sleep(0.20)
     # Independently verify by stable Mail Key, not by record-order response.
-    if creates or updates:
-        checked = list_all(path + "/records", token, "identity_readback")
+    if creates or updates or held:
+        checked = list_all(path + "/records", token, "identity_readback", page_size=500)
         keys = {}
         for r in checked:
             k = field_text((r.get("fields") or {}).get("Mail Key"))
@@ -642,6 +676,13 @@ def batch_apply(token, path, creates, updates):
             item = entry["fields"]
             if not same(keys.get(item["Mail Key"], {}), item):
                 raise SafeError("IDENTITY_READBACK_MISMATCH")
+
+        for key, prior in (held or {}).items():
+            if field_text(keys.get(key, {}).get("Opportunity ID")) != prior:
+                raise SafeError("IDENTITY_PROTECTED_READBACK_MISMATCH")
+        missing = len(set(desired_keys or ()) - keys.keys())
+        print(f"IDENTITY_VERIFIED creates={len(creates)} updates={len(updates)} "
+              f"protected={len(held or {})} unique={len(keys)} missing={missing}", flush=True)
 
 
 def main():
@@ -656,7 +697,7 @@ def main():
     if not table_id:
         raise SafeError("IDENTITY_SOURCE_QQ_INTAKE_MISSING")
     raw_path = root + "/tables/" + urllib.parse.quote(table_id, safe="")
-    raw = list_all(raw_path + "/records", token, "identity_read_raw")
+    raw = list_all(raw_path + "/records", token, "identity_read_raw", page_size=500)
     refs = load_references()
     idx = build_index(refs)
     now = dt.datetime.now(KST)
@@ -706,22 +747,20 @@ def main():
     summary["existing_opportunity_review"] = bool(
         summary["opportunity_removed"] or summary["opportunity_replaced"])
     print("IDENTITY_CHANGE_PLAN " + json.dumps(summary, sort_keys=True))
+    _, held = partition_changes(existing, desired)
     if mode == "plan":
         print("IDENTITY_PLAN_PASS writes=0")
         return
-    # A destructive or conflicting Opportunity change is not a normal
-    # scheduled enrichment. Stop before schema, view, or record writes.
-    require_safe_opportunity_changes(summary)
     tid, path = get_or_create_table(token, root)
     if target_id and tid != target_id:
         raise SafeError("IDENTITY_TARGET_CHANGED")
     ensure_views(token, tid, path)
-    creates, updates, unchanged = changes(token, path, desired, limit)
-    batch_apply(token, path, creates, updates)
+    creates, updates, unchanged = changes(token, path, desired, limit, held=held)
+    batch_apply(token, path, creates, updates, held=held, desired_keys=keys)
     print("IDENTITY_APPLY_PASS created=" + str(len(creates)) +
           " updated=" + str(len(updates)) + " unchanged=" + str(unchanged) +
-          " total=" + str(len(desired)) + " remaining=" +
-          str(max(0, len(desired) - unchanged - len(creates) - len(updates))) +
+          " total=" + str(len(desired)) + " protected=" + str(len(held)) + " remaining=" +
+          str(max(0, len(desired) - len(held) - unchanged - len(creates) - len(updates))) +
           " sheets_writes=0 original_mail_writes=0")
 
 
