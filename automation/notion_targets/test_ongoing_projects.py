@@ -67,6 +67,15 @@ class TrackerTests(unittest.TestCase):
         self.log = io.StringIO()
         self.enterContext(redirect_stdout(self.log))
 
+    def test_group_order(self):
+        self.assertEqual(set(op.DISPLAY), set(op.STATUSES))
+        self.assertEqual(op.DISPLAY[2:6], ("SIF Requested", "SIF Received", "SIF Approved", "Sample Sent"))
+        self.assertIn("05 · SIF Approved", op.order_formula())
+        self.assertFalse(op.ordered({"type": "select", "group_by": "option"}, "a"))
+        self.assertTrue(op.ordered({"type": "formula", "property_id": "x%3Ay",
+                                    "group_by": {"type": "text", "group_by": "exact",
+                                                 "sort": {"type": "ascending"}}}, "x:y"))
+
     def test_plan_then_first_apply_and_repeat(self):
         n = self.n
         op.sync(n, [board()])
