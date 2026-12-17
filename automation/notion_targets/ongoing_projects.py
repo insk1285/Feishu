@@ -43,17 +43,21 @@ DISPLAY = ("Quot Issued", "PO received", "SIF Requested", "SIF Received", "SIF A
            "Sample Sent", "Date release", "State Confirm", "Payment completed", "CSS만료")
 
 
-def order_formula():
-    pairs = [f'prop("진행 상태") == "{label}", "{i:02} · {label}"'
-             for i, label in enumerate(DISPLAY, 1)]
-    return 'ifs(' + ', '.join(pairs) + ', "99 · " + format(prop("진행 상태")))'
+def is_status_group(group, pid):
+    return (group.get("type") == "select"
+            and unquote(group.get("property_id", "")) == unquote(pid))
 
 
-def ordered(group, pid):
-    nested = group.get("group_by") or {}
-    return (group.get("type") == "formula" and unquote(group.get("property_id", "")) == unquote(pid)
-            and nested.get("type") == "text" and nested.get("group_by") == "exact"
-            and nested.get("sort", {}).get("type") == "ascending")
+def restore_group(group, props):
+    pid = props["진행 상태"]["id"]
+    if is_status_group(group, pid):
+        return None
+    helper = props.get(ORDER_FIELD) or {}
+    if (group.get("type") != "formula" or helper.get("type") != "formula"
+            or unquote(group.get("property_id", "")) != unquote(helper.get("id", "-"))):
+        return None  # Leave unrelated user grouping alone.
+    return {"type": "select", "property_id": pid, "sort": {"type": "manual"},
+            "hide_empty_groups": group.get("hide_empty_groups", True)}
 
 
 def ensure_order(n):
@@ -87,37 +91,46 @@ def ensure_order(n):
         return
     view, = found
     group = view["configuration"].get("group_by") or {}
-    n.step = "order_schema"
+    new = restore_group(group, props)
+    pid = props["진행 상태"]["id"]
+    if not new and not is_status_group(group, pid):
+        return
     options = props["진행 상태"]["select"]["options"]
     rank = {s: i for i, s in enumerate(DISPLAY)}
-    sorted_opts = sorted(options, key=lambda o: rank.get(o["name"], 99))
-    changes = {}
-    if options != sorted_opts:
-        changes["진행 상태"] = {"select": {"options": [{"id": o["id"], "name": o["name"]} for o in sorted_opts]}}
-    if ORDER_FIELD not in props:
-        changes[ORDER_FIELD] = {"formula": {"expression": order_formula()}}
-    if changes:
-        n._req("PATCH", path, {"properties": changes})
-        props = n._req("GET", path)["properties"]
-    field = props[ORDER_FIELD]
-    if field["type"] != "formula":
-        raise N.StoreError("unexpected order property")
-    pid = field["id"]
-    n.step = "order_group"
-    if not ordered(group, pid):
-        if unquote(group.get("property_id", "")) != unquote(props["진행 상태"]["id"]):
-            raise N.StoreError("unexpected group field")
-        new = {"type": "formula", "property_id": pid, "hide_empty_groups": group.get("hide_empty_groups", True),
-               "group_by": {"type": "text", "group_by": "exact", "sort": {"type": "ascending"}}}
-        n._req("PATCH", "/views/" + view["id"], {"configuration": {"type": "table", "group_by": new}},
+    wanted = sorted(options, key=lambda o: rank.get(o["name"], 99))
+    if options != wanted:
+        n.step = "status_options"
+        ordered = [{"id": o["id"], "name": o["name"]} for o in wanted]
+        n._req("PATCH", path, {"properties": {"진행 상태": {"select": {"options": ordered}}}})
+    url = "/views/" + view["id"]
+    if new:
+        n.step = "restore_status_select"
+        n._req("PATCH", url, {"configuration": {"type": "table", "group_by": new}},
                version=N.VIEWS_VERSION)
-    n.step = "order_verify"
-    after = n._req("GET", "/views/" + view["id"], version=N.VIEWS_VERSION)
-    if not ordered(after["configuration"]["group_by"], pid):
-        raise N.StoreError("group order mismatch")
+    n.step = "verify_status_select"
+    after = n._req("GET", url, version=N.VIEWS_VERSION)
+    if not is_status_group(after["configuration"]["group_by"], pid):
+        raise N.StoreError("status group mismatch")
     if any(view.get(k) != after.get(k) for k in ("filter", "sorts")):
         raise N.StoreError("view settings changed")
-    print("PROJECT_ORDER_VERIFIED groups=10 ascending=1 filters_preserved=1", flush=True)
+    def columns(v):
+        return [(p["property_id"], p.get("visible"), p.get("width"))
+                for p in v["configuration"].get("properties", [])]
+    same_columns = columns(view) == columns(after)
+    helper = props.get(ORDER_FIELD) or {}
+    expr = helper.get("formula", {}).get("expression", "")
+    if helper.get("type") == "formula" and all(f"{i:02} · {label}" in expr
+                                                for i, label in enumerate(DISPLAY, 1)):
+        n.step = "remove_number_helper"
+        n._req("PATCH", path, {"properties": {ORDER_FIELD: None}})
+    final = n._req("GET", path)["properties"]
+    actual = final["진행 상태"]["select"]["options"]
+    colors = {o["id"]: o.get("color") for o in options}
+    print(f"PROJECT_SELECT_VERIFIED native=1 filters=1 columns={int(same_columns)} "
+          f"helper_removed={int(ORDER_FIELD not in final)} "
+          f"colors={int(colors == {o['id']: o.get('color') for o in actual})} "
+          f"order={int([o['name'] for o in actual] == [o['name'] for o in wanted])} "
+          f"options={len(actual)}", flush=True)
 
 
 def schema():
