@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - 'automation/css_mail/web_body_sync.py'
+      - 'automation/css_mail/unanswered_preview.py'
+      - 'automation/css_mail/test_unanswered_preview.py'
       - 'automation/css_mail/test_web_body_sync.py'
       - 'automation/css_mail/web_body_serial_runner.py'
       - 'automation/css_mail/test_web_body_serial_runner.py'
@@ -18,6 +20,8 @@ on:
     branches: [main]
     paths:
       - 'automation/css_mail/web_body_sync.py'
+      - 'automation/css_mail/unanswered_preview.py'
+      - 'automation/css_mail/test_unanswered_preview.py'
       - 'automation/css_mail/test_web_body_sync.py'
       - 'automation/css_mail/web_body_serial_runner.py'
       - 'automation/css_mail/test_web_body_serial_runner.py'
@@ -46,6 +50,7 @@ jobs:
       - run: python -m unittest discover -s automation/css_mail -p 'test_web_body_health.py' -v
       - run: python -m unittest discover -s automation/css_mail -p 'test_web_body_serial_runner.py' -v
       - run: python -m unittest discover -s automation/css_mail -p 'test_web_body_workflow_trigger.py' -v
+      - run: python -m unittest discover -s automation/css_mail -p 'test_unanswered_preview.py' -v
   sync:
     if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')) }}
     needs: offline-tests
@@ -79,3 +84,5 @@ jobs:
         env:
           CSS_BODY_STEP_OUTCOME: ${{ steps.body.outcome }}
         run: python automation/css_mail/web_body_health.py
+      - name: Read back private unanswered previews
+        run: python automation/css_mail/unanswered_preview.py
