@@ -70,11 +70,12 @@ class TrackerTests(unittest.TestCase):
     def test_group_order(self):
         self.assertEqual(set(op.DISPLAY), set(op.STATUSES))
         self.assertEqual(op.DISPLAY[2:6], ("SIF Requested", "SIF Received", "SIF Approved", "Sample Sent"))
-        self.assertIn("05 · SIF Approved", op.order_formula())
-        self.assertFalse(op.ordered({"type": "select", "group_by": "option"}, "a"))
-        self.assertTrue(op.ordered({"type": "formula", "property_id": "x%3Ay",
-                                    "group_by": {"type": "text", "group_by": "exact",
-                                                 "sort": {"type": "ascending"}}}, "x:y"))
+        props = {"진행 상태": {"id": "status"}, op.ORDER_FIELD: {"type": "formula", "id": "x%3Ay"}}
+        group = op.restore_group({"type": "formula", "property_id": "x:y", "hide_empty_groups": False}, props)
+        self.assertEqual(group, {"type": "select", "property_id": "status",
+                                 "sort": {"type": "manual"}, "hide_empty_groups": False})
+        self.assertIsNone(op.restore_group(group, props))
+        self.assertIsNone(op.restore_group({"type": "formula", "property_id": "other"}, props))
 
     def test_plan_then_first_apply_and_repeat(self):
         n = self.n
