@@ -348,6 +348,40 @@ class IdentityChangePlanTests(unittest.TestCase):
                              ("tblTest", [self.existing("a")]))
             write.assert_not_called()
 
+    def test_conflicts_are_isolated_not_overwritten(self):
+        old = [self.existing("a", "old"), self.existing("b", "old"), self.existing("c")]
+        rows = [self.row("a", Subject="changed"), self.row("b", "other"),
+                self.row("c", "new"), self.row("d", "new")]
+        held = {}
+        with patch.object(m, "list_all", return_value=old):
+            creates, updates, _ = m.changes("t", "/p", rows, 10, held=held)
+        self.assertEqual(set(held), {"a"*64, "b"*64})
+        self.assertEqual([c["fields"]["Mail Key"] for c in creates], ["d"*64])
+        self.assertEqual([u["record_id"] for u in updates], ["recc"])
+        with patch.object(m, "list_all", return_value=old):
+            self.assertEqual(m.changes("t", "/p", rows, 1, held={})[1], [])
+        with patch.object(m, "list_all", return_value=[]):
+            with self.assertRaisesRegex(SafeError, "PROTECTED_ROW_CHANGED"):
+                m.changes("t", "/p", rows, 10, held=held)
+
+    def test_307_creates_and_protected_readback(self):
+        rows = [{"Mail Key": f"{i:064x}", "Opportunity ID": ""} for i in range(307)]
+        old = [self.existing("a", "original")]
+        held = {}
+        with patch.object(m, "list_all", return_value=old):
+            creates, updates, _ = m.changes("t", "/p", rows + [self.row("a")], 12000, held=held)
+        self.assertEqual((len(creates), len(updates), len(held)), (307, 0, 1))
+        def api(method, url, token, data, action):
+            self.assertEqual(action, "identity_batch_create")
+            return {"records": [{"record_id": "test"} for _ in data["records"]]}
+        with patch.object(m, "api", side_effect=api) as write, patch.object(m, "list_all", return_value=old + creates):
+            m.batch_apply("t", "/p", creates, updates, held=held, desired_keys=[r["Mail Key"] for r in rows])
+            self.assertEqual(write.call_count, 13)
+            self.assertEqual(m.changes("t", "/p", rows, 12000, held={})[:2], ([], []))
+        with patch.object(m, "list_all", return_value=[]):
+            with self.assertRaisesRegex(SafeError, "PROTECTED_READBACK_MISMATCH"):
+                m.batch_apply("t", "/p", [], [], held=held)
+
     def test_apply_rechecks_destructive_change_before_writing(self):
         with patch.object(m, "list_all", return_value=[self.existing("a", "OPP-OLD")]), \
                 patch.object(m, "api") as write:
