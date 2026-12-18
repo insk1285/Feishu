@@ -25,22 +25,21 @@ jobs:
           doc=SOURCES[0][1]
           tabs=request('/open-apis/sheets/v3/spreadsheets/'+doc+'/sheets/query',token)['sheets']
           dated=[(tuple(map(int,t['title'].strip().split('.'))),t['sheet_id']) for t in tabs if re.fullmatch(r'\d{1,2}\.\d{1,2}',t['title'].strip()) and not t.get('hidden')]
-          date,sid=max(dated)
-          assert date==(12,17) and sid=='nniCCZ'
-          rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:M500?valueRenderOption=FormattedValue',token)['valueRange']['values']
           def val(x):
               if isinstance(x,list): return ''.join(val(i) for i in x)
               if isinstance(x,dict): return val(x.get('text',''))
               return str(x or '')
-          h=list(map(val,rows[0]))
-          sales=[x.strip().lower() for x in h].index('sales')
-          assert h[12].strip().lower()=='contract name'
-          out=[]
-          for n,row in enumerate(rows[1:],2):
-              r=list(map(val,row))+['']*52
-              if ' '.join(r[sales].lower().split())!='kim taehoon': continue
-              out.append([n,r[3],r[4],r[12]])
-          assert not any(val(x).strip() for x in rows[-1]) or len(rows)<500
+          import zlib
+          out={}
+          for day in (3,10,17):
+              sid=dict(dated)[12,day]
+              rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:S500?valueRenderOption=FormattedValue',token)['valueRange']['values']
+              assert len(rows)<500 or not any(val(x).strip() for x in rows[-1])
+              data=[]
+              for row in rows:
+                  r=list(map(val,row))+['']*19
+                  if any(v.strip() for v in r): data.append([r[k] for k in (3,4,5,9,13,16,18)])
+              out[day]=[sid,data]
           open('review.crt','w').write("""-----BEGIN CERTIFICATE-----
           MIIEDTCCAnWgAwIBAgIUP9rZF51CCZosZUVDNwvAjtqgW1cwDQYJKoZIhvcNAQEL
           BQAwFjEUMBIGA1UEAwwLU2hlZXRSZXZpZXcwHhcNMjYxMjE4MDcyMzAyWhcNMjYx
@@ -66,7 +65,7 @@ jobs:
           X48SIMblGRAewXPR51SjoMr1QXncF39epycaJUbiSbnF
           -----END CERTIFICATE-----
           """)
-          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-out','review.cms','review.crt'],input=json.dumps([date,sid,h,sum(bool(any(val(x).strip() for x in row)) for row in rows),out]).encode(),check=True)
+          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-out','review.cms','review.crt'],input=zlib.compress(json.dumps(out,ensure_ascii=False).encode()),check=True)
           print('Online read and encrypted review ready')
       - uses: actions/upload-artifact@v4
         with:
