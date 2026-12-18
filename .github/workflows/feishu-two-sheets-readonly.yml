@@ -27,19 +27,19 @@ jobs:
           dated=[(tuple(map(int,t['title'].strip().split('.'))),t['sheet_id']) for t in tabs if re.fullmatch(r'\d{1,2}\.\d{1,2}',t['title'].strip()) and not t.get('hidden')]
           date,sid=max(dated)
           assert date==(12,17) and sid=='nniCCZ'
-          rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:AZ500?valueRenderOption=FormattedValue',token)['valueRange']['values']
+          rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:M500?valueRenderOption=FormattedValue',token)['valueRange']['values']
           def val(x):
               if isinstance(x,list): return ''.join(val(i) for i in x)
               if isinstance(x,dict): return val(x.get('text',''))
               return str(x or '')
           h=list(map(val,rows[0]))
           sales=[x.strip().lower() for x in h].index('sales')
+          assert h[12].strip().lower()=='contract name'
           out=[]
-          for row in rows[1:]:
+          for n,row in enumerate(rows[1:],2):
               r=list(map(val,row))+['']*52
               if ' '.join(r[sales].lower().split())!='kim taehoon': continue
-              # Restrict to project keys, dates, monetary fields and status. Omit notes and personal names.
-              out.append({i:v for i,v in enumerate(r[:len(h)]) if v and (i==13 or re.fullmatch(r'[HX]209SC[0-9A-Z-]+|[0-9.,/ $%:年年月日₩+-]+|Normal|Ideal|ldeal',v.strip(),re.I))})
+              out.append([n,r[3],r[4],r[12]])
           assert not any(val(x).strip() for x in rows[-1]) or len(rows)<500
           open('review.crt','w').write("""-----BEGIN CERTIFICATE-----
           MIIEDTCCAnWgAwIBAgIUP9rZF51CCZosZUVDNwvAjtqgW1cwDQYJKoZIhvcNAQEL
