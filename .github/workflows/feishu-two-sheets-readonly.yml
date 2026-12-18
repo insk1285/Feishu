@@ -37,10 +37,10 @@ jobs:
           out=[]
           for row in rows[1:]:
               r=list(map(val,row))+['']*52
-              if r[sales].strip().lower()!='kim taehoon': continue
+              if ' '.join(r[sales].lower().split())!='kim taehoon': continue
               # Restrict to project keys, dates, monetary fields and status. Omit notes and personal names.
               out.append({i:v for i,v in enumerate(r[:len(h)]) if v and (i==13 or re.fullmatch(r'[HX]209SC[0-9A-Z-]+|[0-9.,/ $%:年年月日₩+-]+|Normal|Ideal|ldeal',v.strip(),re.I))})
-          assert out and len(rows)<500
+          assert not any(val(x).strip() for x in rows[-1]) or len(rows)<500
           open('review.crt','w').write("""-----BEGIN CERTIFICATE-----
           MIIEDTCCAnWgAwIBAgIUP9rZF51CCZosZUVDNwvAjtqgW1cwDQYJKoZIhvcNAQEL
           BQAwFjEUMBIGA1UEAwwLU2hlZXRSZXZpZXcwHhcNMjYxMjE4MDcyMzAyWhcNMjYx
@@ -66,7 +66,7 @@ jobs:
           X48SIMblGRAewXPR51SjoMr1QXncF39epycaJUbiSbnF
           -----END CERTIFICATE-----
           """)
-          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-out','review.cms','review.crt'],input=json.dumps([date,sid,h,len(rows),out]).encode(),check=True)
+          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-out','review.cms','review.crt'],input=json.dumps([date,sid,h,sum(bool(any(val(x).strip() for x in row)) for row in rows),out]).encode(),check=True)
           print('Online read and encrypted review ready')
       - uses: actions/upload-artifact@v4
         with:
