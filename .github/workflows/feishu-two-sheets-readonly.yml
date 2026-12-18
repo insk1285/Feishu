@@ -33,12 +33,14 @@ jobs:
           out={}
           for day in (3,10,17):
               sid=dict(dated)[12,day]
-              rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:S500?valueRenderOption=FormattedValue',token)['valueRange']['values']
+              rows=request('/open-apis/sheets/v2/spreadsheets/'+doc+'/values/'+sid+'!A1:AZ500?valueRenderOption=FormattedValue',token)['valueRange']['values']
               assert len(rows)<500 or not any(val(x).strip() for x in rows[-1])
-              data=[]
-              for row in rows:
-                  r=list(map(val,row))+['']*19
-                  if any(v.strip() for v in r): data.append([r[k] for k in (3,4,5,9,13,16,18)])
+              h=[val(x).strip() for x in rows[0]]
+              data=[h]
+              for row in rows[1:]:
+                  r=list(map(val,row))+['']*52
+                  if any(v.strip() for v in r):
+                      data.append({str(i):r[i] for i,k in enumerate(h) if re.search('子项目编号|分期编号|预计结算月份|预计可结算|sales|status|预计.*月|剩余交付|sub.project number|staging number|settled month|amount.*usd|结算.*美|销售|项目状态|remaining lead',k,re.I)})
               out[day]=[sid,data]
           open('review.crt','w').write("""-----BEGIN CERTIFICATE-----
           MIIEDTCCAnWgAwIBAgIUP9rZF51CCZosZUVDNwvAjtqgW1cwDQYJKoZIhvcNAQEL
